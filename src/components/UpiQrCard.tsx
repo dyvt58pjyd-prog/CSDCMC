@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
 import { formatInr } from '../utils/clinicLogic.ts';
 
 interface UpiQrCardProps {
@@ -47,17 +46,19 @@ export function UpiQrCard({ amount, note, compact = false }: UpiQrCardProps) {
       `&pn=${encodeURIComponent(upi?.payeeName || 'Clinic')}` +
       `&am=${amount.toFixed(2)}&cu=INR` +
       (note ? `&tn=${encodeURIComponent(note)}` : '');
-    QRCode.toDataURL(uri, {
-      width: 360,
-      margin: 1,
-      color: { dark: '#0f172a', light: '#ffffff' },
-    })
-      .then((url) => {
+    void (async () => {
+      try {
+        const QRCode = (await import('qrcode')).default;
+        const url = await QRCode.toDataURL(uri, {
+          width: 360,
+          margin: 1,
+          color: { dark: '#0f172a', light: '#ffffff' },
+        });
         if (alive) setQr(url);
-      })
-      .catch(() => {
+      } catch {
         if (alive) setQr('');
-      });
+      }
+    })();
     return () => {
       alive = false;
     };

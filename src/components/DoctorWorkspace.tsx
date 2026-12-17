@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
-  BellRing,
   Calendar,
   Check,
   CheckCircle2,
@@ -12,7 +11,6 @@ import {
   Plus,
   Printer,
   Receipt,
-  Send,
   Sparkles,
   Stethoscope,
   Trash2,
@@ -35,10 +33,8 @@ import type {
   VisitRecord,
 } from '../types/clinic.ts';
 import {
-  FOLLOW_UP_INTERVALS,
   SKIN_BODY_REGIONS,
   SKIN_MORPHOLOGIES,
-  applyRxBundle,
   calculateInvoiceTotals,
   computeFollowUpDate,
   filterPatientsForDepartment,
@@ -52,7 +48,9 @@ import {
 } from '../utils/clinicLogic.ts';
 import type { DoctorPage } from '../utils/clinicRoutes.ts';
 import { AppointmentsTab } from './AppointmentsTab.tsx';
-import { DentalOdontogramPanel } from './DentalOdontogramPanel.tsx';
+const DentalOdontogramPanel = lazy(() =>
+  import('./DentalOdontogramPanel.tsx').then((m) => ({ default: m.DentalOdontogramPanel })),
+);
 import { PatientDirectoryTab } from './PatientDirectoryTab.tsx';
 
 interface DoctorWorkspaceProps {
@@ -133,14 +131,6 @@ interface DoctorWorkspaceProps {
   onOpenPrintReceipt: (visit: VisitRecord, invoice: InvoiceRecord) => void;
 }
 
-const CABIN_QUICK_COMMANDS = [
-  { label: 'Call Receptionist', message: 'Please come to consultation cabin immediately', type: 'call' as const },
-  { label: 'Send Next Patient', message: 'Cabin free — please send next waiting patient', type: 'command' as const },
-  { label: 'Assist in Cabin', message: 'Need chair-side clinical assistant in cabin', type: 'call' as const },
-  { label: 'Bring Consent / X-Ray', message: 'Please bring consent form / RVG X-Ray printout', type: 'command' as const },
-  { label: 'Urgent Help', message: 'Urgent assistance required inside doctor cabin', type: 'urgent' as const },
-];
-
 export function DoctorWorkspace({
   staff,
   staffList,
@@ -157,7 +147,6 @@ export function DoctorWorkspace({
   onBookAppointment,
   onCheckInAppointment,
   onCancelAppointment,
-  onSendAlert,
   onGenerateCareSheet,
   onOpenPrintRx,
   onOpenPrintReceipt,
@@ -228,10 +217,6 @@ export function DoctorWorkspace({
   const [patientHistoryVisits, setPatientHistoryVisits] = useState<Omit<VisitRecord, 'patient'>[]>([]);
   const [patientHistoryInvoices, setPatientHistoryInvoices] = useState<InvoiceRecord[]>([]);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
-
-  // Intercom state
-  const [customIntercom, setCustomIntercom] = useState('');
-  const [sendingAlert, setSendingAlert] = useState(false);
 
   // Cross-department referral modal
   const [showReferModal, setShowReferModal] = useState(false);
@@ -325,7 +310,6 @@ export function DoctorWorkspace({
   const complaintChips = deptTemplates.filter((t) => t.category === 'complaint');
   const diagnosisChips = deptTemplates.filter((t) => t.category === 'diagnosis');
   const procedureChips = deptTemplates.filter((t) => t.category === 'procedure');
-  const rxBundles = deptTemplates.filter((t) => t.category === 'rx_bundle');
 
   const otherDeptDoctors = useMemo(() => {
     const targetDept: Department = dept === 'skin' ? 'dental' : 'skin';
@@ -403,26 +387,6 @@ export function DoctorWorkspace({
       );
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleSendCabinIntercom = async (
-    message: string,
-    alertType: 'call' | 'command' | 'urgent' = 'call',
-  ) => {
-    if (!message.trim() || sendingAlert) return;
-    setSendingAlert(true);
-    try {
-      await onSendAlert({
-        targetRole: 'reception',
-        targetCode: 'reception',
-        alertType,
-        message: message.trim(),
-      });
-      setCustomIntercom('');
-      setToast('Intercom alert sent to Reception Desk.');
-    } finally {
-      setSendingAlert(false);
     }
   };
 
@@ -540,61 +504,6 @@ export function DoctorWorkspace({
         </div>
       </div>
 
-      {/* 1-Tap Cabin -> Reception Intercom Bar */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-            <BellRing
-              className={`w-4 h-4 ${isDental ? 'text-indigo-700' : 'text-teal-700'}`}
-              aria-hidden="true"
-            />
-            <span>Cabin Intercom to Reception</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {CABIN_QUICK_COMMANDS.map((cmd) => (
-              <button
-                key={cmd.label}
-                type="button"
-                disabled={sendingAlert}
-                onClick={() => void handleSendCabinIntercom(cmd.message, cmd.type)}
-                className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                  cmd.type === 'urgent'
-                    ? 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
-                    : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
-                }`}
-              >
-                {cmd.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleSendCabinIntercom(customIntercom, 'command');
-          }}
-          className="flex gap-2"
-        >
-          <input
-            type="text"
-            value={customIntercom}
-            onChange={(e) => setCustomIntercom(e.target.value)}
-            placeholder="Type custom command for Reception Desk..."
-            aria-label="Custom intercom command"
-            className="flex-1 min-h-[40px] px-3 py-1.5 text-xs border border-slate-200 rounded-xl"
-          />
-          <button
-            type="submit"
-            disabled={!customIntercom.trim() || sendingAlert}
-            className="tap-chip min-h-[40px] px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-          >
-            <Send className="w-3.5 h-3.5" aria-hidden="true" />
-            Send
-          </button>
-        </form>
-      </section>
-
       {toast && (
         <div className="px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-800 flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
@@ -612,7 +521,7 @@ export function DoctorWorkspace({
       )}
 
       {mainTab === 'opd' && (
-        <div className="stagger-children grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="stagger-children grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Left Queue Pane */}
           <aside
             className={`lg:col-span-4 bg-white border border-slate-200 rounded-2xl overflow-hidden ${
@@ -785,17 +694,25 @@ export function DoctorWorkspace({
                   </div>
 
                   {isDental ? (
-                    <DentalOdontogramPanel
-                      visitId={selectedVisit.id}
-                      initialPayload={selectedVisit.clinicalFindings?.odontogramPayload}
-                      previousVisitPayload={previousDentalVisit?.clinicalFindings?.odontogramPayload}
-                      previousVisitDate={previousDentalVisit?.visitDate}
-                      xrayReferenceNote={findings.xrayReferenceNote ?? ''}
-                      onChangeXrayNote={(note) =>
-                        setFindings((prev) => ({ ...prev, xrayReferenceNote: note }))
+                    <Suspense
+                      fallback={
+                        <p className="text-xs text-slate-500 py-4 text-center">
+                          Loading dental chart...
+                        </p>
                       }
-                      onChartSync={handleChartSync}
-                    />
+                    >
+                      <DentalOdontogramPanel
+                        visitId={selectedVisit.id}
+                        initialPayload={selectedVisit.clinicalFindings?.odontogramPayload}
+                        previousVisitPayload={previousDentalVisit?.clinicalFindings?.odontogramPayload}
+                        previousVisitDate={previousDentalVisit?.visitDate}
+                        xrayReferenceNote={findings.xrayReferenceNote ?? ''}
+                        onChangeXrayNote={(note) =>
+                          setFindings((prev) => ({ ...prev, xrayReferenceNote: note }))
+                        }
+                        onChartSync={handleChartSync}
+                      />
+                    </Suspense>
                   ) : (
                     <div className="space-y-3">
                       <div>
@@ -1005,7 +922,7 @@ export function DoctorWorkspace({
                 <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-900">
-                      1-Tap Prescription Bundles (Rx)
+                      Prescriptions (Rx)
                     </span>
                     <button
                       type="button"
@@ -1015,24 +932,6 @@ export function DoctorWorkspace({
                       <Sparkles className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
                       AI Care Sheet
                     </button>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {rxBundles.map((bundle) => (
-                      <button
-                        key={bundle.id}
-                        type="button"
-                        onClick={() =>
-                          setPrescriptions((prev) =>
-                            applyRxBundle(prev, bundle.payload.items ?? []),
-                          )
-                        }
-                        className="tap-chip min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                        {bundle.title}
-                      </button>
-                    ))}
                   </div>
 
                   {prescriptions.length > 0 && (
@@ -1126,30 +1025,6 @@ export function DoctorWorkspace({
                         onChange={(e) => setConsultationFee(Math.max(0, Number(e.target.value)))}
                         className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
                       />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-semibold text-slate-700 block">
-                      1-Tap Follow-Up Interval
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {FOLLOW_UP_INTERVALS.map((iv) => (
-                        <button
-                          key={iv.days}
-                          type="button"
-                          onClick={() =>
-                            setFollowUpDays((prev) => (prev === iv.days ? null : iv.days))
-                          }
-                          className={`tap-chip min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
-                            followUpDays === iv.days
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-slate-50 text-slate-700 border-slate-200'
-                          }`}
-                        >
-                          {iv.label}
-                        </button>
-                      ))}
                     </div>
                   </div>
 

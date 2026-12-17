@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BellRing,
   Calendar,
   CheckCircle2,
   ClipboardList,
@@ -8,7 +7,6 @@ import {
   IndianRupee,
   Printer,
   Search,
-  Send,
   Tv,
   UserPlus,
   Users,
@@ -116,7 +114,6 @@ export function ReceptionWorkspace({
   onBookAppointment,
   onCheckInAppointment,
   onCancelAppointment,
-  onSendAlert,
   onOpenPrintRx,
   onOpenPrintReceipt,
 }: ReceptionWorkspaceProps) {
@@ -150,11 +147,6 @@ export function ReceptionWorkspace({
   const [checkInNotes, setCheckInNotes] = useState('');
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkInSuccess, setCheckInSuccess] = useState('');
-
-  // Reception -> Doctors Intercom state
-  const [intercomTarget, setIntercomTarget] = useState<string>('all');
-  const [intercomMsg, setIntercomMsg] = useState('');
-  const [sendingAlert, setSendingAlert] = useState(false);
 
   // New Patient Registration Modal
   const [showNewPatient, setShowNewPatient] = useState(false);
@@ -196,22 +188,6 @@ export function ReceptionWorkspace({
     setDepartment(nextDept);
     const firstDoc = doctors.find((d) => d.department === nextDept);
     if (firstDoc) setDoctorCode(firstDoc.code);
-  };
-
-  const handleQuickIntercom = async (
-    targetRole: string,
-    targetCode: string,
-    message: string,
-    alertType: 'call' | 'command' | 'urgent' = 'call',
-  ) => {
-    if (!message.trim() || sendingAlert) return;
-    setSendingAlert(true);
-    try {
-      await onSendAlert({ targetRole, targetCode, alertType, message: message.trim() });
-      setIntercomMsg('');
-    } finally {
-      setSendingAlert(false);
-    }
   };
 
   const duplicateMatches = useMemo(
@@ -326,7 +302,7 @@ export function ReceptionWorkspace({
   };
 
   return (
-    <div className="space-y-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 animate-panel-enter">
+    <div className="space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 animate-panel-enter">
       {/* Desktop Top Navigation + Billing KPIs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="hidden lg:flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-1">
@@ -378,85 +354,12 @@ export function ReceptionWorkspace({
         </div>
       </div>
 
-      {/* Reception -> Cabin Intercom Strip */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-            <BellRing className="w-4 h-4 text-teal-700" aria-hidden="true" />
-            <span>Live Cabin Intercom</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {doctors.map((doc) => (
-              <button
-                key={doc.code}
-                type="button"
-                disabled={sendingAlert}
-                onClick={() =>
-                  void handleQuickIntercom(
-                    'doctor',
-                    doc.code,
-                    `Reception Desk calling ${getDoctorShortName(doc.code)} — urgent query at counter`,
-                    'call',
-                  )
-                }
-                className="tap-chip min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-800 cursor-pointer"
-              >
-                Call {getDoctorShortName(doc.code).replace('Dr. ', 'Dr ')}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleQuickIntercom(
-              intercomTarget === 'all' ? 'all' : 'doctor',
-              intercomTarget === 'all' ? '' : intercomTarget,
-              intercomMsg,
-              'command',
-            );
-          }}
-          className="flex flex-col sm:flex-row gap-2"
-        >
-          <select
-            aria-label="Select intercom target"
-            value={intercomTarget}
-            onChange={(e) => setIntercomTarget(e.target.value)}
-            className="min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl sm:w-52"
-          >
-            <option value="all">All Cabins</option>
-            {doctors.map((d) => (
-              <option key={d.code} value={d.code}>
-                {getDoctorShortName(d.code)}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            value={intercomMsg}
-            onChange={(e) => setIntercomMsg(e.target.value)}
-            placeholder="Send instant message with sound alert to doctor cabin..."
-            aria-label="Reception intercom message"
-            className="flex-1 min-h-[40px] px-3 py-1.5 text-xs border border-slate-200 rounded-xl"
-          />
-          <button
-            type="submit"
-            disabled={!intercomMsg.trim() || sendingAlert}
-            className="tap-chip min-h-[40px] px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" aria-hidden="true" />
-            Send Alert
-          </button>
-        </form>
-      </section>
-
       {activeTab === 'desk' && (
-        <div className="stagger-children grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="stagger-children grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Check-In Form */}
           <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900">1-Tap OPD Check-In</h2>
+              <h2 className="text-base font-bold text-slate-900">OPD Check-In</h2>
               <span className="text-xs text-slate-500">Skin & Dental</span>
             </div>
 

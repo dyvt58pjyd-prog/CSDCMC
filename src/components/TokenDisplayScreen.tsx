@@ -67,8 +67,8 @@ export function TokenDisplayScreen() {
   });
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white p-4 sm:p-8 flex flex-col gap-5">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
+    <div className="min-h-[100dvh] bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white p-4 sm:p-6 flex flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
         <div className="min-w-0">
           <div className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.2em] text-teal-300">
             Live OPD Token Display
@@ -110,7 +110,7 @@ export function TokenDisplayScreen() {
       )}
 
       {payload && (
-        <main className="flex-1 grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 content-start">
+        <main className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-4 content-start">
           {payload.doctors.length === 0 && (
             <div className="col-span-full text-center text-slate-400 py-16">
               No doctors are available for display right now.
@@ -121,7 +121,7 @@ export function TokenDisplayScreen() {
             return (
               <section
                 key={doc.code}
-                className="rounded-3xl bg-white/[0.06] border border-white/10 p-5 sm:p-7 flex flex-col gap-5 backdrop-blur-sm"
+                className="rounded-3xl bg-white/[0.06] border border-white/10 p-4 sm:p-5 flex flex-col gap-4 backdrop-blur-sm"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -133,8 +133,8 @@ export function TokenDisplayScreen() {
                       <Stethoscope className="w-5 h-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
-                      <h2 className="text-base sm:text-xl font-bold truncate">{doc.name}</h2>
-                      <p className="text-[11px] sm:text-xs text-slate-400 truncate">
+                      <h2 className="text-sm sm:text-base font-bold leading-tight">{doc.name}</h2>
+                      <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
                         {doc.credentials || (isDental ? 'Dental Surgeon' : 'Dermatologist')}
                       </p>
                     </div>
@@ -150,13 +150,13 @@ export function TokenDisplayScreen() {
                   </span>
                 </div>
 
-                <div className="text-center py-4 rounded-2xl bg-slate-950/60 border border-white/10">
+                <div className="text-center py-3 rounded-2xl bg-slate-950/60 border border-white/10">
                   <div className="text-[11px] sm:text-xs uppercase tracking-[0.25em] text-slate-400 font-semibold">
                     Now Serving
                   </div>
                   {doc.currentToken != null ? (
                     <div
-                      className={`font-mono-tabular font-extrabold text-6xl sm:text-7xl leading-none mt-2 ${
+                      className={`font-mono-tabular font-extrabold text-5xl sm:text-6xl leading-none mt-2 ${
                         isDental ? 'text-indigo-300' : 'text-teal-300'
                       }`}
                     >
@@ -164,7 +164,7 @@ export function TokenDisplayScreen() {
                     </div>
                   ) : (
                     <>
-                      <div className="font-mono-tabular font-extrabold text-5xl sm:text-6xl leading-none mt-2 text-slate-600">
+                      <div className="font-mono-tabular font-extrabold text-4xl sm:text-5xl leading-none mt-2 text-slate-600">
                         --
                       </div>
                       <div className="text-xs text-slate-400 mt-2">Cabin is free</div>

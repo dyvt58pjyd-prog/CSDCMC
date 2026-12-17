@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -26,7 +26,11 @@ import {
   formatToken,
   getDoctorShortName,
 } from '../utils/clinicLogic.ts';
-import { PatientAttachmentsPanel } from './PatientAttachmentsPanel.tsx';
+const PatientAttachmentsPanel = lazy(() =>
+  import('./PatientAttachmentsPanel.tsx').then((m) => ({
+    default: m.PatientAttachmentsPanel,
+  })),
+);
 
 interface PatientFullRecord {
   visits: Omit<VisitRecord, 'patient'>[];
@@ -518,7 +522,13 @@ export function PatientDirectoryTab({
               {loadingHistory ? (
                 <p className="text-slate-500 py-8 text-center">Loading patient records...</p>
               ) : recordTab === 'attachments' ? (
-                <PatientAttachmentsPanel patientId={selectedPatient.id} />
+                <Suspense
+                  fallback={
+                    <p className="text-slate-500 py-6 text-center">Loading attachments...</p>
+                  }
+                >
+                  <PatientAttachmentsPanel patientId={selectedPatient.id} />
+                </Suspense>
               ) : recordTab === 'history' ? (
                 scopedTimeline.visits.length === 0 ? (
                   <p className="text-slate-500 py-8 text-center">

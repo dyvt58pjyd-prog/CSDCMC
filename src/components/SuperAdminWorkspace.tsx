@@ -277,7 +277,7 @@ export function SuperAdminWorkspace({
         defaultFee: tplCategory === 'procedure' ? Number(tplFee) || 0 : 0,
       });
       setTplTitle('');
-      setFeedback('Added 1-tap clinical template.');
+      setFeedback('Added clinical template.');
     } finally {
       setAddingTpl(false);
     }
@@ -662,9 +662,9 @@ export function SuperAdminWorkspace({
       {activeTab === 'templates' && (
         <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5">
           <div>
-            <h2 className="text-base font-bold text-slate-900">1-Tap Clinical Templates</h2>
+            <h2 className="text-base font-bold text-slate-900">Clinical Templates</h2>
             <p className="text-xs text-slate-500">
-              Instant chips across Skin & Dental consultation desks
+              Saved options for Skin & Dental consultation desks
             </p>
           </div>
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BellRing, Check, Lock, Volume2, VolumeX } from 'lucide-react';
 import { playClinicChime, unlockClinicAudio } from './services/clinicAudio.ts';
 import type {
@@ -16,11 +16,23 @@ import { useClinicRealtime } from './hooks/useClinicRealtime.ts';
 import { useNeonRealtimeAlerts } from './hooks/useNeonRealtimeAlerts.ts';
 import { ClinicLogo } from './components/ClinicLogo.tsx';
 import { StaffLoginGate } from './components/StaffLoginGate.tsx';
-import { DoctorWorkspace } from './components/DoctorWorkspace.tsx';
-import { ReceptionWorkspace } from './components/ReceptionWorkspace.tsx';
-import { SuperAdminWorkspace } from './components/SuperAdminWorkspace.tsx';
-import { PrintSheetModal } from './components/PrintSheetModal.tsx';
-import { TokenDisplayScreen } from './components/TokenDisplayScreen.tsx';
+const DoctorWorkspace = lazy(() =>
+  import('./components/DoctorWorkspace.tsx').then((m) => ({ default: m.DoctorWorkspace })),
+);
+const ReceptionWorkspace = lazy(() =>
+  import('./components/ReceptionWorkspace.tsx').then((m) => ({ default: m.ReceptionWorkspace })),
+);
+const SuperAdminWorkspace = lazy(() =>
+  import('./components/SuperAdminWorkspace.tsx').then((m) => ({
+    default: m.SuperAdminWorkspace,
+  })),
+);
+const PrintSheetModal = lazy(() =>
+  import('./components/PrintSheetModal.tsx').then((m) => ({ default: m.PrintSheetModal })),
+);
+const TokenDisplayScreen = lazy(() =>
+  import('./components/TokenDisplayScreen.tsx').then((m) => ({ default: m.TokenDisplayScreen })),
+);
 import {
   getDefaultPathForRole,
   resolveClinicRoute,
@@ -290,7 +302,7 @@ export default function App() {
           if (document.visibilityState === 'visible') {
             void loadWorkspace(undefined, true);
           }
-        }, 5000)
+        }, 15000)
       : null;
 
     return () => {
@@ -673,7 +685,17 @@ export default function App() {
   };
 
   if (purePath === '/display') {
-    return <TokenDisplayScreen />;
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-[100dvh] bg-slate-950 text-slate-300 flex items-center justify-center text-sm">
+            Loading token display...
+          </div>
+        }
+      >
+        <TokenDisplayScreen />
+      </Suspense>
+    );
   }
 
   if (rosterLoading && staffRoster.length === 0) {
@@ -843,6 +865,13 @@ export default function App() {
           </div>
         )}
 
+        <Suspense
+          fallback={
+            <div className="min-h-[40dvh] flex items-center justify-center text-xs text-slate-500">
+              Loading workspace...
+            </div>
+          }
+        >
         {activeStaff.role === 'doctor' && (
           <DoctorWorkspace
             staff={activeStaff}
@@ -1096,16 +1125,19 @@ export default function App() {
             }
           />
         )}
+        </Suspense>
       </main>
 
       {printState && (
-        <PrintSheetModal
-          mode={printState.mode}
-          visit={printState.visit}
-          invoice={printState.invoice}
-          staffList={clinicData.staff}
-          onClose={() => setPrintState(null)}
-        />
+        <Suspense fallback={null}>
+          <PrintSheetModal
+            mode={printState.mode}
+            visit={printState.visit}
+            invoice={printState.invoice}
+            staffList={clinicData.staff}
+            onClose={() => setPrintState(null)}
+          />
+        </Suspense>
       )}
     </div>
   );
