@@ -1,4 +1,4 @@
-import '../src/lib/loadEnv.ts';
+import '../src/services/loadEnv.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createClinicApp } from '../src/appServer.ts';
 

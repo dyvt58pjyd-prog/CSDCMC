@@ -1,4 +1,4 @@
-import './lib/loadEnv.ts';
+import './services/loadEnv.ts';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { PrescriptionItem, ProcedureItem } from './db/schema.ts';
 import {
@@ -7,7 +7,7 @@ import {
   verifyPin,
   verifyStaffToken,
   type StaffSessionPayload,
-} from './lib/pinAuth.ts';
+} from './services/pinAuth.ts';
 import { ensureClinicSeeded } from './db/seedData.ts';
 import {
   acknowledgeClinicAlert,
@@ -43,7 +43,7 @@ import {
   sealClinicAlertsQuery,
   upsertNeonAuthUser,
   verifyNeonAuthJwt,
-} from './lib/neonServices.ts';
+} from './services/neonServices.ts';
 
 export interface StaffAuthRequest extends Request {
   staff?: StaffSessionPayload;

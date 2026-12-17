@@ -7,7 +7,7 @@ import {
   staffProfiles,
   visits,
 } from './schema.ts';
-import { hashPin } from '../lib/pinAuth.ts';
+import { hashPin } from '../services/pinAuth.ts';
 import { calculateInvoiceTotals, getTodayYmd } from '../utils/clinicLogic.ts';
 
 let seedPromise: Promise<void> | null = null;

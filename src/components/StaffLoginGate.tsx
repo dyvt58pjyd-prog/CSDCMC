@@ -13,8 +13,8 @@ import {
   Users,
 } from 'lucide-react';
 import clinicHeroImg from '../assets/images/clinic_lounge_hero_1797530315077.jpg';
-import { neonAuthClient } from '../lib/neonClient.ts';
-import { unlockClinicAudio } from '../lib/clinicAudio.ts';
+import { neonAuthClient } from '../services/neonClient.ts';
+import { unlockClinicAudio } from '../services/clinicAudio.ts';
 import type { StaffProfile } from '../types/clinic.ts';
 import { ClinicLogo } from './ClinicLogo.tsx';
 

@@ -5,8 +5,8 @@ import type {
   RawLiveQuerySubscription,
   SealedLiveQuery,
 } from '@neon/realtime/client';
-import { getNeonRealtimeClient } from '../lib/neonClient.ts';
-import type { LiveClinicAlertRow } from '../lib/neonServices.ts';
+import { getNeonRealtimeClient } from '../services/neonClient.ts';
+import type { LiveClinicAlertRow } from '../services/neonServices.ts';
 import type { ClinicAlertRecord } from '../types/clinic.ts';
 
 const RENEW_EARLY_MS = 10_000;

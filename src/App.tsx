@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BellRing, Check, Lock, Volume2, VolumeX } from 'lucide-react';
-import { playClinicChime, unlockClinicAudio } from './lib/clinicAudio.ts';
+import { playClinicChime, unlockClinicAudio } from './services/clinicAudio.ts';
 import type {
   AppointmentRecord,
   ClinicAlertRecord,

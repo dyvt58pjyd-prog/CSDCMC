@@ -1,11 +1,11 @@
-import './src/lib/loadEnv.ts';
+import './src/services/loadEnv.ts';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createClinicApp } from './src/appServer.ts';
-import { verifyStaffToken } from './src/lib/pinAuth.ts';
+import { verifyStaffToken } from './src/services/pinAuth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

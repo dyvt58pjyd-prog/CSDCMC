@@ -1,4 +1,4 @@
-import '../lib/loadEnv.ts';
+import '../services/loadEnv.ts';
 import { defineConfig } from 'drizzle-kit';
 
 const unpooled = process.env['DATABASE_URL_UNPOOLED']?.trim();
