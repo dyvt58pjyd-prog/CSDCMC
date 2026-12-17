@@ -239,7 +239,7 @@ export function StaffLoginGate({
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f6f8] text-slate-900 flex flex-col justify-between overflow-x-hidden">
+    <div className="min-h-[100dvh] bg-[#f4f6f8] text-slate-900 flex flex-col justify-between overflow-x-hidden">
       {/* Compact Architectural Top Bar */}
       <header className="bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 h-14 flex items-center sticky top-0 z-20">
         <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4">

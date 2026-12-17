@@ -32,9 +32,9 @@ export function PrintSheetModal({
       aria-modal="true"
       aria-label={mode === 'rx' ? 'Prescription Print Preview' : 'Receipt Print Preview'}
     >
-      <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-modal-pop">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-          <h3 className="text-base font-bold text-slate-900">
+      <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden animate-modal-pop">
+        <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          <h3 className="text-sm sm:text-base font-bold text-slate-900">
             {mode === 'rx' ? 'Clinical Prescription (Rx)' : 'Clinic Fee Receipt'}
           </h3>
           <div className="flex items-center gap-2">
@@ -57,7 +57,7 @@ export function PrintSheetModal({
           </div>
         </div>
 
-        <div id="clinic-print-sheet" className="p-6 sm:p-8 overflow-y-auto space-y-6 text-slate-900">
+        <div id="clinic-print-sheet" className="p-4 sm:p-8 overflow-y-auto space-y-6 text-slate-900">
           {/* Letterhead */}
           <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b-2 border-slate-900">
             <div>

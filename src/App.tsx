@@ -669,7 +669,7 @@ export default function App() {
 
   if (rosterLoading && staffRoster.length === 0) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-6">
         <div className="text-sm font-medium text-slate-600">Connecting to clinic database...</div>
       </div>
     );
@@ -677,7 +677,7 @@ export default function App() {
 
   if (rosterError && staffRoster.length === 0) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-6">
         <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-md w-full space-y-4 text-center">
           <h2 className="text-base font-bold text-slate-900">Unable to connect to Neon Postgres</h2>
           <p className="text-xs text-red-700">{rosterError}</p>
@@ -708,7 +708,7 @@ export default function App() {
 
   if (loadingWorkspace && !clinicData) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 animate-backdrop-in">
+      <div className="min-h-[100dvh] bg-slate-50 flex items-center justify-center p-6 animate-backdrop-in">
         <div className="bg-white border border-slate-200 rounded-2xl px-6 py-5 text-sm text-slate-700 inline-flex items-center gap-3 shadow-sm animate-modal-pop">
           <span
             className="w-4 h-4 rounded-full border-2 border-slate-200 border-t-teal-700 animate-spin-clinic"
@@ -733,7 +733,7 @@ export default function App() {
   const syncHealthy = isRealtimeLive || !supportsWs;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div className="min-h-[100dvh] bg-slate-50 flex flex-col">
       {/* Top Bar */}
       <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center sticky top-0 z-30">
         <div className="max-w-[1440px] w-full mx-auto flex items-center justify-between gap-4">

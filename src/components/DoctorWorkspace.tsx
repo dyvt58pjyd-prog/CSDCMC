@@ -492,7 +492,7 @@ export function DoctorWorkspace({
   const liveTotal = calculateInvoiceTotals(consultationFee, procedures, 0).total;
 
   return (
-    <div className="space-y-4 pb-24 lg:pb-6 animate-panel-enter">
+    <div className="space-y-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 animate-panel-enter">
       {/* Desktop View Switcher + Cabin Quick Intercom */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="hidden lg:flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-1">
@@ -1244,7 +1244,7 @@ export function DoctorWorkspace({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Doctor mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-4 gap-1"
+        className="mobile-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-4 gap-1"
       >
         {(
           [
@@ -1284,7 +1284,7 @@ export function DoctorWorkspace({
           aria-modal="true"
           aria-label="Patient Clinical History and Receipts"
         >
-          <div className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-sheet-up">
+          <div className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-2xl w-full max-h-[85dvh] flex flex-col overflow-hidden animate-sheet-up">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold text-slate-900">

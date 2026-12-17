@@ -332,7 +332,7 @@ export function ReceptionWorkspace({
   };
 
   return (
-    <div className="space-y-5 pb-24 lg:pb-6 animate-panel-enter">
+    <div className="space-y-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 animate-panel-enter">
       {/* Desktop Top Navigation + Billing KPIs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="hidden lg:flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-1">
@@ -832,7 +832,7 @@ export function ReceptionWorkspace({
       {/* Mobile Sticky Bottom Navigation */}
       <nav
         aria-label="Reception mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-5 gap-1"
+        className="mobile-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-5 gap-1"
       >
         {(
           [
@@ -877,7 +877,7 @@ export function ReceptionWorkspace({
         >
           <form
             onSubmit={(e) => void handleCreatePatient(e)}
-            className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 animate-sheet-up max-h-[90vh] overflow-y-auto"
+            className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 animate-sheet-up max-h-[90dvh] overflow-y-auto"
           >
             <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto sm:hidden" />
             <div className="flex items-center justify-between">

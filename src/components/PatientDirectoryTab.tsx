@@ -430,7 +430,7 @@ export function PatientDirectoryTab({
           aria-modal="true"
           aria-label="Patient Clinical History and Receipts"
         >
-          <div className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden animate-sheet-up">
+          <div className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-3xl w-full max-h-[88dvh] flex flex-col overflow-hidden animate-sheet-up">
             <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto mt-2.5 sm:hidden" />
 
             <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
@@ -733,7 +733,7 @@ export function PatientDirectoryTab({
         >
           <form
             onSubmit={(e) => void handleSaveEdit(e)}
-            className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 animate-sheet-up max-h-[90vh] overflow-y-auto"
+            className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 animate-sheet-up max-h-[90dvh] overflow-y-auto"
           >
             <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto sm:hidden" />
             <div className="flex items-center justify-between">
