@@ -52,6 +52,7 @@ export default function App() {
   const [staffToken, setStaffToken] = useState(initialSession.token);
   const [activeStaff, setActiveStaff] = useState<StaffProfile | null>(initialSession.staff);
   const [clinicData, setClinicData] = useState<ClinicBootstrapPayload | null>(null);
+  const [supportsWs, setSupportsWs] = useState<boolean>(false);
   const [loadingWorkspace, setLoadingWorkspace] = useState(Boolean(initialSession.token));
   const [pathname, setPathname] = useState(() =>
     typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/login',
@@ -65,6 +66,8 @@ export default function App() {
   } | null>(null);
 
   const seenAlertIdsRef = useRef<Set<number>>(new Set());
+  const seenVisitIdsRef = useRef<Set<number>>(new Set());
+  const seenBillingInvoiceIdsRef = useRef<Set<number>>(new Set());
   const soundMutedRef = useRef(soundMuted);
   soundMutedRef.current = soundMuted;
   const activeStaffRef = useRef(activeStaff);
@@ -76,7 +79,7 @@ export default function App() {
     try {
       const res = await fetch('/api/staff/profiles');
       const data = (await res.json()) as {
-        clinic?: { location: string };
+        clinic?: { location: string; supportsWs?: boolean };
         staff?: StaffProfile[];
         error?: string;
       };
@@ -86,6 +89,9 @@ export default function App() {
       setStaffRoster(data.staff);
       if (data.clinic?.location) {
         setClinicLocation(data.clinic.location);
+      }
+      if (typeof data.clinic?.supportsWs === 'boolean') {
+        setSupportsWs(data.clinic.supportsWs);
       }
     } catch (err) {
       setRosterError(err instanceof Error ? err.message : 'Unable to reach clinic server');
@@ -166,53 +172,6 @@ export default function App() {
     }
   }, [resolvedRoute, purePath, navigateToPath]);
 
-  const loadWorkspace = useCallback(
-    async (overrideToken?: string) => {
-      const tok = overrideToken ?? staffToken;
-      if (!tok) return;
-      setLoadingWorkspace(true);
-      try {
-        const res = await fetch('/api/clinic/workspace', {
-          headers: { Authorization: `Bearer ${tok}` },
-        });
-        if (res.status === 401) {
-          persistSession('', null);
-          setActiveStaff(null);
-          setStaffToken('');
-          setClinicData(null);
-          navigateToPath('/login', true);
-          return;
-        }
-        if (!res.ok) return;
-        const data = (await res.json()) as ClinicBootstrapPayload;
-        seenAlertIdsRef.current = new Set((data.alerts ?? []).map((a) => a.id));
-        setClinicData(data);
-      } finally {
-        setLoadingWorkspace(false);
-      }
-    },
-    [staffToken, persistSession, navigateToPath],
-  );
-
-  // Hydrate workspace automatically when returning with a saved shift in sessionStorage
-  useEffect(() => {
-    if (staffToken && activeStaff && !clinicData) {
-      void loadWorkspace(staffToken);
-    }
-  }, [staffToken, activeStaff, clinicData, loadWorkspace]);
-
-  // Mobile background/foreground resync
-  useEffect(() => {
-    if (!staffToken) return;
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        void loadWorkspace();
-      }
-    };
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, [staffToken, loadWorkspace]);
-
   const isAlertRelevantForStaff = useCallback(
     (alert: ClinicAlertRecord, staff: StaffProfile | null) => {
       if (!staff) return false;
@@ -242,6 +201,98 @@ export default function App() {
     },
     [isAlertRelevantForStaff],
   );
+
+  const loadWorkspace = useCallback(
+    async (overrideToken?: string, silent = false) => {
+      const tok = overrideToken ?? staffToken;
+      if (!tok) return;
+      if (!silent) {
+        setLoadingWorkspace(true);
+      }
+      try {
+        const res = await fetch('/api/clinic/workspace', {
+          headers: { Authorization: `Bearer ${tok}` },
+        });
+        if (res.status === 401) {
+          persistSession('', null);
+          setActiveStaff(null);
+          setStaffToken('');
+          setClinicData(null);
+          navigateToPath('/login', true);
+          return;
+        }
+        if (!res.ok) return;
+        const data = (await res.json()) as ClinicBootstrapPayload;
+        if (typeof data.clinic?.supportsWs === 'boolean') {
+          setSupportsWs(data.clinic.supportsWs);
+        }
+
+        const st = activeStaffRef.current;
+        if (silent) {
+          (data.alerts ?? []).forEach(maybeChimeForAlert);
+          for (const v of data.visits ?? []) {
+            if (!seenVisitIdsRef.current.has(v.id)) {
+              seenVisitIdsRef.current.add(v.id);
+              if (st?.role === 'doctor' && v.department === st.department) {
+                playClinicChime('checkin', soundMutedRef.current);
+              }
+            }
+          }
+          for (const inv of data.invoices ?? []) {
+            if (inv.status === 'unpaid' && !seenBillingInvoiceIdsRef.current.has(inv.id)) {
+              seenBillingInvoiceIdsRef.current.add(inv.id);
+              if (st?.role === 'receptionist') {
+                playClinicChime('billing', soundMutedRef.current);
+              }
+            }
+          }
+        } else {
+          seenAlertIdsRef.current = new Set((data.alerts ?? []).map((a) => a.id));
+          seenVisitIdsRef.current = new Set((data.visits ?? []).map((v) => v.id));
+          seenBillingInvoiceIdsRef.current = new Set(
+            (data.invoices ?? []).filter((i) => i.status === 'unpaid').map((i) => i.id),
+          );
+        }
+        setClinicData(data);
+      } finally {
+        if (!silent) {
+          setLoadingWorkspace(false);
+        }
+      }
+    },
+    [staffToken, persistSession, navigateToPath, maybeChimeForAlert],
+  );
+
+  // Hydrate workspace automatically when returning with a saved shift in sessionStorage
+  useEffect(() => {
+    if (staffToken && activeStaff && !clinicData) {
+      void loadWorkspace(staffToken);
+    }
+  }, [staffToken, activeStaff, clinicData, loadWorkspace]);
+
+  // Mobile background/foreground resync + serverless periodic sync when /ws is disabled
+  useEffect(() => {
+    if (!staffToken) return;
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        void loadWorkspace(undefined, true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    const pollTimer = !supportsWs
+      ? setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            void loadWorkspace(undefined, true);
+          }
+        }, 5000)
+      : null;
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }, [staffToken, supportsWs, loadWorkspace]);
 
   // Neon Realtime Live SQL subscription on clinic_alerts
   const handleNeonAlertsSnapshot = useCallback(
@@ -388,7 +439,8 @@ export default function App() {
   const { connected: wsConnected } = useClinicRealtime(
     staffToken,
     handleRealtimeEvent,
-    () => void loadWorkspace(),
+    () => void loadWorkspace(undefined, true),
+    supportsWs,
   );
 
   const handleVerifyPin = async (code: string, pin: string) => {
@@ -667,6 +719,14 @@ export default function App() {
   if (!clinicData) return null;
 
   const isRealtimeLive = wsConnected || neonRealtimeStatus === 'live';
+  const syncLabel = wsConnected
+    ? 'Neon Realtime Live'
+    : neonRealtimeStatus === 'live'
+      ? 'Neon Realtime Live'
+      : !supportsWs
+        ? 'Cloud Live Sync'
+        : 'Sync Reconnecting';
+  const syncHealthy = isRealtimeLive || !supportsWs;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
@@ -683,8 +743,8 @@ export default function App() {
           <div className="hidden md:flex items-center gap-3 text-xs text-slate-600 whitespace-nowrap">
             <span className="font-semibold text-slate-900">{activeStaff.name}</span>
             <span aria-hidden="true">·</span>
-            <span className={isRealtimeLive ? 'text-emerald-700 font-semibold' : 'text-amber-700'}>
-              {isRealtimeLive ? 'Neon Realtime Live' : 'Sync Reconnecting'}
+            <span className={syncHealthy ? 'text-emerald-700 font-semibold' : 'text-amber-700'}>
+              {syncLabel}
             </span>
           </div>
 

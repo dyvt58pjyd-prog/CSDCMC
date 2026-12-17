@@ -9,8 +9,17 @@ export interface StaffSessionPayload {
   exp: number;
 }
 
-const SESSION_SECRET =
-  process.env['STAFF_SESSION_SECRET'] || crypto.randomBytes(32).toString('hex');
+function resolveSessionSecret(): string {
+  const explicit = process.env['STAFF_SESSION_SECRET']?.trim();
+  if (explicit) return explicit;
+  const seed = process.env['NEON_REALTIME_SECRET']?.trim() || process.env['DATABASE_URL']?.trim();
+  if (seed) {
+    return crypto.createHmac('sha256', 'chaudhari-clinic-session-key').update(seed).digest('hex');
+  }
+  return crypto.randomBytes(32).toString('hex');
+}
+
+const SESSION_SECRET = resolveSessionSecret();
 
 export function hashPin(pin: string, providedSalt?: string): string {
   const salt = providedSalt ?? crypto.randomBytes(16).toString('hex');

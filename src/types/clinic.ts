@@ -122,6 +122,7 @@ export interface ClinicBootstrapPayload {
     name: string;
     location: string;
     today: string;
+    supportsWs?: boolean;
   };
   staff: StaffProfile[];
   templates: ClinicalTemplate[];

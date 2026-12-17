@@ -10,6 +10,7 @@ export function useClinicRealtime(
   staffToken: string,
   onEvent: (event: ClinicRealtimeEvent) => void,
   onReconnect?: () => void,
+  enabled: boolean = true,
 ): { connected: boolean } {
   const [connected, setConnected] = useState(false);
   const onEventRef = useRef(onEvent);
@@ -18,7 +19,7 @@ export function useClinicRealtime(
   onReconnectRef.current = onReconnect;
 
   useEffect(() => {
-    if (!staffToken) {
+    if (!staffToken || !enabled) {
       setConnected(false);
       return;
     }
@@ -98,7 +99,7 @@ export function useClinicRealtime(
       if (pingTimer) clearInterval(pingTimer);
       if (ws) ws.close();
     };
-  }, [staffToken]);
+  }, [staffToken, enabled]);
 
   return { connected };
 }

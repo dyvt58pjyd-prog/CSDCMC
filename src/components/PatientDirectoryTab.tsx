@@ -1,0 +1,834 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  History,
+  Lock,
+  MapPin,
+  Pencil,
+  Phone,
+  Printer,
+  Receipt,
+  Search,
+  X,
+} from 'lucide-react';
+import type {
+  AppointmentRecord,
+  InvoiceRecord,
+  PatientRecord,
+  VisitRecord,
+} from '../types/clinic.ts';
+import {
+  filterRecordsByDepartment,
+  formatInr,
+  formatRxWhatsAppSummary,
+  formatToken,
+  getDoctorShortName,
+} from '../utils/clinicLogic.ts';
+
+interface PatientFullRecord {
+  visits: Omit<VisitRecord, 'patient'>[];
+  invoices: InvoiceRecord[];
+}
+
+interface PatientDirectoryTabProps {
+  patients: PatientRecord[];
+  visits?: VisitRecord[];
+  appointments?: AppointmentRecord[];
+  lockedDepartment?: 'skin' | 'dental';
+  onFetchPatientHistory: (patientId: number) => Promise<PatientFullRecord>;
+  onUpdatePatient: (
+    id: number,
+    payload: {
+      phone?: string;
+      address?: string;
+      city?: string;
+      allergies?: string;
+      medicalHistory?: string;
+    },
+  ) => Promise<PatientRecord>;
+  onOpenPrintRx?: (visit: VisitRecord) => void;
+  onOpenPrintReceipt?: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+}
+
+export function PatientDirectoryTab({
+  patients,
+  visits = [],
+  appointments = [],
+  lockedDepartment,
+  onFetchPatientHistory,
+  onUpdatePatient,
+  onOpenPrintRx,
+  onOpenPrintReceipt,
+}: PatientDirectoryTabProps) {
+  const [search, setSearch] = useState('');
+  const [deptFilter, setDeptFilter] = useState<'all' | 'skin' | 'dental'>(
+    lockedDepartment ?? 'all',
+  );
+  const [selectedPatient, setSelectedPatient] = useState<PatientRecord | null>(null);
+  const [recordTab, setRecordTab] = useState<'history' | 'receipts'>('history');
+  const [history, setHistory] = useState<Omit<VisitRecord, 'patient'>[]>([]);
+  const [patientInvoices, setPatientInvoices] = useState<InvoiceRecord[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [copiedVisitId, setCopiedVisitId] = useState<number | null>(null);
+
+  const [editingPatient, setEditingPatient] = useState<PatientRecord | null>(null);
+  const [editForm, setEditForm] = useState({
+    phone: '',
+    address: '',
+    city: '',
+    allergies: '',
+    medicalHistory: '',
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const activeDepartment = lockedDepartment ?? deptFilter;
+
+  const patientDeptMap = useMemo(() => {
+    const map = new Map<number, Set<'skin' | 'dental'>>();
+    for (const v of visits) {
+      if (v.department === 'skin' || v.department === 'dental') {
+        const set = map.get(v.patientId) ?? new Set<'skin' | 'dental'>();
+        set.add(v.department);
+        map.set(v.patientId, set);
+      }
+    }
+    for (const a of appointments) {
+      if (a.department === 'skin' || a.department === 'dental') {
+        const set = map.get(a.patientId) ?? new Set<'skin' | 'dental'>();
+        set.add(a.department);
+        map.set(a.patientId, set);
+      }
+    }
+    return map;
+  }, [visits, appointments]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return patients.filter((p) => {
+      if (activeDepartment !== 'all') {
+        const depts = patientDeptMap.get(p.id);
+        if (depts && !depts.has(activeDepartment)) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return (
+        p.fullName.toLowerCase().includes(q) ||
+        p.phone.toLowerCase().includes(q) ||
+        p.uhid.toLowerCase().includes(q) ||
+        (p.city || '').toLowerCase().includes(q) ||
+        (p.address || '').toLowerCase().includes(q)
+      );
+    });
+  }, [patients, search, activeDepartment, patientDeptMap]);
+
+  const scopedTimeline = useMemo(
+    () =>
+      filterRecordsByDepartment(
+        history,
+        patientInvoices,
+        lockedDepartment ?? 'all',
+      ),
+    [history, patientInvoices, lockedDepartment],
+  );
+
+  const billingSummary = useMemo(() => {
+    const scopedInvoices = scopedTimeline.invoices;
+    const totalBilled = scopedInvoices.reduce((s, inv) => s + inv.total, 0);
+    const totalPaid = scopedInvoices.reduce((s, inv) => s + inv.paidAmount, 0);
+    return {
+      totalBilled,
+      totalPaid,
+      balanceDue: Math.max(0, totalBilled - totalPaid),
+    };
+  }, [scopedTimeline.invoices]);
+
+  const openTimeline = async (
+    patient: PatientRecord,
+    initialTab: 'history' | 'receipts' = 'history',
+  ) => {
+    setSelectedPatient(patient);
+    setRecordTab(initialTab);
+    setLoadingHistory(true);
+    try {
+      const rec = await onFetchPatientHistory(patient.id);
+      setHistory(rec.visits ?? []);
+      setPatientInvoices(rec.invoices ?? []);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const openEdit = (patient: PatientRecord) => {
+    setEditingPatient(patient);
+    setEditForm({
+      phone: patient.phone,
+      address: patient.address,
+      city: patient.city || 'Khamgaon',
+      allergies: patient.allergies,
+      medicalHistory: patient.medicalHistory,
+    });
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPatient || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      const updated = await onUpdatePatient(editingPatient.id, editForm);
+      if (selectedPatient?.id === updated.id) {
+        setSelectedPatient(updated);
+      }
+      setEditingPatient(null);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleCopyVisitRx = async (
+    patient: PatientRecord,
+    hv: Omit<VisitRecord, 'patient'>,
+  ) => {
+    const text = formatRxWhatsAppSummary({
+      patientName: patient.fullName,
+      doctorName: getDoctorShortName(hv.doctorCode),
+      visitDate: hv.visitDate,
+      diagnosis: hv.diagnosis,
+      prescriptions: hv.prescriptions,
+      advice: hv.advice,
+      followUpDate: hv.followUpDate,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedVisitId(hv.id);
+      setTimeout(() => setCopiedVisitId(null), 1600);
+    } catch {
+      // Ignore clipboard permissions
+    }
+  };
+
+  return (
+    <div className="space-y-4 animate-panel-enter">
+      {/* Search & Filter Bar */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-bold text-slate-900">
+              Patient Records, History & Receipts
+            </h2>
+            {lockedDepartment && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 capitalize">
+                <Lock className="w-3 h-3" aria-hidden="true" />
+                {lockedDepartment} Desk Only
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Instant access to past visits, odontogram charts, Rx copies & fee receipts ({filtered.length} patients)
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+          {!lockedDepartment && (
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl shrink-0">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'skin', label: 'Skin' },
+                  { id: 'dental', label: 'Dental' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setDeptFilter(tab.id)}
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    deptFilter === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, UHID, mobile, city..."
+              aria-label="Search patient records"
+              className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Patient Cards on Mobile / Table on Desktop */}
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        {/* Mobile card list */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filtered.length === 0 ? (
+            <p className="p-6 text-center text-xs text-slate-500">
+              No matching patient records found.
+            </p>
+          ) : (
+            filtered.map((p) => (
+              <div key={p.id} className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-mono-tabular text-slate-500">
+                      {p.uhid} · {p.age}y / {p.gender}
+                    </div>
+                    <div className="text-sm font-bold text-slate-900 truncate">
+                      {p.fullName}
+                    </div>
+                  </div>
+                  {p.allergies && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-0.5 shrink-0">
+                      <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                      Allergy
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="inline-flex items-center gap-1 font-mono-tabular">
+                    <Phone className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                    {p.phone}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                    {[p.address, p.city].filter(Boolean).join(', ') || 'Khamgaon'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void openTimeline(p, 'history')}
+                    className="tap-chip flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5" aria-hidden="true" />
+                    History
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openTimeline(p, 'receipts')}
+                    className="tap-chip flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                    Receipts
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEdit(p)}
+                    aria-label={`Edit ${p.fullName}`}
+                    className="tap-chip min-h-[42px] min-w-[42px] px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <th className="py-3 px-4">UHID</th>
+                <th className="py-3 px-4">Patient Name</th>
+                <th className="py-3 px-4">Age / Sex</th>
+                <th className="py-3 px-4">Mobile Number</th>
+                <th className="py-3 px-4">Address & City</th>
+                <th className="py-3 px-4">Medical Alerts</th>
+                <th className="py-3 px-4 text-right">Records & Receipts</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 text-center text-slate-500">
+                    No matching patient records found.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-4 font-mono-tabular text-slate-600">{p.uhid}</td>
+                    <td className="py-3 px-4 font-bold text-slate-900">{p.fullName}</td>
+                    <td className="py-3 px-4 font-mono-tabular text-slate-700">
+                      {p.age}y / {p.gender}
+                    </td>
+                    <td className="py-3 px-4 font-mono-tabular text-slate-700">{p.phone}</td>
+                    <td className="py-3 px-4 text-slate-600">
+                      {[p.address, p.city].filter(Boolean).join(', ') || 'Khamgaon'}
+                    </td>
+                    <td className="py-3 px-4">
+                      {p.allergies ? (
+                        <span className="inline-flex items-center gap-1 text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-0.5 font-medium">
+                          <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                          {p.allergies}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">None noted</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void openTimeline(p, 'history')}
+                          className="tap-chip px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <History className="w-3.5 h-3.5" aria-hidden="true" />
+                          History
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void openTimeline(p, 'receipts')}
+                          className="tap-chip px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                          Receipts
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEdit(p)}
+                          aria-label={`Edit ${p.fullName}`}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Unified Patient History + Fee Receipts Modal */}
+      {selectedPatient && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Patient Clinical History and Receipts"
+        >
+          <div className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden animate-sheet-up">
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto mt-2.5 sm:hidden" />
+
+            <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-900 truncate">
+                  {selectedPatient.fullName} · {selectedPatient.uhid}
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  {selectedPatient.age}y / {selectedPatient.gender} · {selectedPatient.phone} ·{' '}
+                  {[selectedPatient.address, selectedPatient.city].filter(Boolean).join(', ')}
+                </p>
+                {selectedPatient.medicalHistory && (
+                  <p className="text-xs text-amber-800 mt-1">
+                    <strong>Medical Hx:</strong> {selectedPatient.medicalHistory}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                aria-label="Close patient record"
+                onClick={() => setSelectedPatient(null)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Summary KPIs + Tab Toggle */}
+            <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setRecordTab('history')}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    recordTab === 'history'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Clinical History ({scopedTimeline.visits.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecordTab('receipts')}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    recordTab === 'receipts'
+                      ? 'bg-teal-700 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Bills & Receipts ({scopedTimeline.invoices.length})
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono-tabular">
+                <span className="text-slate-600">
+                  Billed: <strong className="text-slate-900">{formatInr(billingSummary.totalBilled)}</strong>
+                </span>
+                <span className="text-emerald-700">
+                  Paid: <strong>{formatInr(billingSummary.totalPaid)}</strong>
+                </span>
+                {billingSummary.balanceDue > 0 && (
+                  <span className="text-amber-700">
+                    Due: <strong>{formatInr(billingSummary.balanceDue)}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Timeline Body */}
+            <div className="p-5 overflow-y-auto space-y-3 text-xs">
+              {loadingHistory ? (
+                <p className="text-slate-500 py-8 text-center">Loading patient records...</p>
+              ) : recordTab === 'history' ? (
+                scopedTimeline.visits.length === 0 ? (
+                  <p className="text-slate-500 py-8 text-center">
+                    No prior OPD visits recorded for this department.
+                  </p>
+                ) : (
+                  scopedTimeline.visits.map((hv) => {
+                    const matchedInv = scopedTimeline.invoices.find((i) => i.visitId === hv.id);
+                    const fullVisit: VisitRecord = { ...hv, patient: selectedPatient };
+                    return (
+                      <div
+                        key={hv.id}
+                        className="border border-slate-200 rounded-2xl p-4 space-y-2 bg-white"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <div className="font-mono-tabular font-bold text-slate-900">
+                              {hv.visitDate} · {formatToken(hv.department, hv.tokenNumber)} ·{' '}
+                              {getDoctorShortName(hv.doctorCode)}
+                            </div>
+                            <div className="text-[11px] text-slate-500 capitalize">
+                              {hv.department} Department · {hv.visitType}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyVisitRx(selectedPatient, hv)}
+                              className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              {copiedVisitId === hv.id ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                              {copiedVisitId === hv.id ? 'Copied' : 'WhatsApp Rx'}
+                            </button>
+                            {onOpenPrintRx && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPrintRx(fullVisit)}
+                                className="min-h-[34px] px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                                Print Rx
+                              </button>
+                            )}
+                            {onOpenPrintReceipt && matchedInv && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPrintReceipt(fullVisit, matchedInv)}
+                                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                                Receipt
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {hv.chiefComplaints.length > 0 && (
+                          <div className="text-slate-700">
+                            <strong>Complaints:</strong> {hv.chiefComplaints.join(', ')}
+                          </div>
+                        )}
+
+                        {hv.diagnosis.length > 0 && (
+                          <div className="text-slate-900">
+                            <strong>Diagnosis:</strong> {hv.diagnosis.join(', ')}
+                          </div>
+                        )}
+
+                        {(hv.clinicalFindings?.odontogramSummary?.length ?? 0) > 0 && (
+                          <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-2.5 space-y-1">
+                            <div className="font-semibold text-indigo-900">Odontogram Chart Findings:</div>
+                            {hv.clinicalFindings.odontogramSummary?.map((line, i) => (
+                              <div key={i} className="text-indigo-950">
+                                {line}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {hv.clinicalFindings?.xrayReferenceNote && (
+                          <div className="text-slate-700">
+                            <strong>RVG / X-Ray PC Ref:</strong> {hv.clinicalFindings.xrayReferenceNote}
+                          </div>
+                        )}
+
+                        {hv.procedures.length > 0 && (
+                          <div className="text-slate-700">
+                            <strong>Procedures:</strong>{' '}
+                            {hv.procedures
+                              .map((pr) => `${pr.name}${pr.tooth ? ` (#${pr.tooth})` : ''} ${formatInr(pr.fee)}`)
+                              .join(', ')}
+                          </div>
+                        )}
+
+                        {hv.prescriptions.length > 0 && (
+                          <div className="text-slate-700">
+                            <strong>Rx:</strong>{' '}
+                            {hv.prescriptions
+                              .map((rx) => `${rx.medicine} (${rx.frequency} × ${rx.duration})`)
+                              .join(' · ')}
+                          </div>
+                        )}
+
+                        {hv.followUpDate && (
+                          <div className="text-teal-800 font-medium">
+                            Follow-Up Scheduled: {hv.followUpDate}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )
+              ) : scopedTimeline.invoices.length === 0 ? (
+                <p className="text-slate-500 py-8 text-center">
+                  No fee receipts generated yet for this department.
+                </p>
+              ) : (
+                scopedTimeline.invoices.map((inv) => {
+                  const matchedVisit =
+                    scopedTimeline.visits.find((v) => v.id === inv.visitId) ?? inv.visit;
+                  const visitForReceipt: VisitRecord = matchedVisit
+                    ? { ...matchedVisit, patient: selectedPatient }
+                    : {
+                        id: inv.visitId,
+                        patientId: selectedPatient.id,
+                        patient: selectedPatient,
+                        department: inv.department,
+                        doctorCode: inv.doctorCode,
+                        tokenNumber: 1,
+                        visitDate: inv.createdAt.slice(0, 10),
+                        visitType: 'Follow-Up',
+                        status: 'completed',
+                        chiefComplaints: [],
+                        clinicalFindings: {},
+                        diagnosis: [],
+                        procedures: [],
+                        prescriptions: [],
+                        advice: '',
+                        followUpDays: null,
+                        followUpDate: '',
+                        consultationFee: 0,
+                        notes: '',
+                        checkedInAt: inv.createdAt,
+                        completedAt: inv.paidAt,
+                      };
+
+                  return (
+                    <div
+                      key={inv.id}
+                      className="border border-slate-200 rounded-2xl p-4 space-y-2.5 bg-white"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono-tabular font-bold text-slate-900">
+                            {inv.invoiceNumber} · {getDoctorShortName(inv.doctorCode)}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-mono-tabular">
+                            {inv.createdAt.slice(0, 10)} · {inv.paymentMode} ·{' '}
+                            <span
+                              className={
+                                inv.status === 'paid'
+                                  ? 'text-emerald-700 font-semibold'
+                                  : 'text-amber-700 font-semibold'
+                              }
+                            >
+                              {inv.status === 'paid' ? 'PAID' : 'PAYMENT PENDING'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-extrabold font-mono-tabular text-slate-900">
+                            {formatInr(inv.total)}
+                          </span>
+                          {onOpenPrintReceipt && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenPrintReceipt(visitForReceipt, inv)}
+                              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                              Print Receipt
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="bg-slate-50 rounded-xl p-2.5 space-y-1">
+                        {inv.items.map((item, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center justify-between text-slate-700"
+                          >
+                            <span>{item.label}</span>
+                            <span className="font-mono-tabular">{formatInr(item.amount)}</span>
+                          </div>
+                        ))}
+                        {inv.discount > 0 && (
+                          <div className="flex items-center justify-between text-emerald-700">
+                            <span>Discount</span>
+                            <span className="font-mono-tabular">-{formatInr(inv.discount)}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Patient Demographics Modal */}
+      {editingPatient && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Patient Details"
+        >
+          <form
+            onSubmit={(e) => void handleSaveEdit(e)}
+            className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 animate-sheet-up max-h-[90vh] overflow-y-auto"
+          >
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto sm:hidden" />
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">
+                Edit · {editingPatient.fullName}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close edit patient dialog"
+                onClick={() => setEditingPatient(null)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label htmlFor="ed-phone" className="block font-medium text-slate-700 mb-1">
+                  Mobile Number
+                </label>
+                <input
+                  id="ed-phone"
+                  type="tel"
+                  required
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="ed-city" className="block font-medium text-slate-700 mb-1">
+                  City / Town
+                </label>
+                <input
+                  id="ed-city"
+                  type="text"
+                  required
+                  value={editForm.city}
+                  onChange={(e) => setEditForm((f) => ({ ...f, city: e.target.value }))}
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="ed-address" className="block font-medium text-slate-700 mb-1">
+                  Address / Area
+                </label>
+                <input
+                  id="ed-address"
+                  type="text"
+                  value={editForm.address}
+                  onChange={(e) => setEditForm((f) => ({ ...f, address: e.target.value }))}
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="ed-allergy" className="block font-medium text-slate-700 mb-1">
+                  Known Allergies
+                </label>
+                <input
+                  id="ed-allergy"
+                  type="text"
+                  value={editForm.allergies}
+                  onChange={(e) => setEditForm((f) => ({ ...f, allergies: e.target.value }))}
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="ed-history" className="block font-medium text-slate-700 mb-1">
+                  Medical History
+                </label>
+                <input
+                  id="ed-history"
+                  type="text"
+                  value={editForm.medicalHistory}
+                  onChange={(e) => setEditForm((f) => ({ ...f, medicalHistory: e.target.value }))}
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingEdit}
+              className="tap-chip w-full min-h-[46px] py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+            >
+              {savingEdit ? 'Saving Changes...' : 'Save Patient Details'}
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
