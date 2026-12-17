@@ -7,6 +7,7 @@ export default defineConfig({
       allowedOrigins: [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "https://csdcmc-anurag-s-important-projects.vercel.app",
         "https://ais-dev-mi3kwslkem56l24ineptgf-168014278654.asia-southeast1.run.app",
         "https://ais-pre-mi3kwslkem56l24ineptgf-168014278654.asia-southeast1.run.app",
       ],
