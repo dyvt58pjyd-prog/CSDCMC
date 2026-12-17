@@ -3,8 +3,10 @@ import { db } from './index.ts';
 import {
   appointments,
   clinicAlerts,
+  clinicSettings,
   clinicalTemplates,
   invoices,
+  patientAttachments,
   patients,
   staffProfiles,
   users,
@@ -775,5 +777,119 @@ export async function acknowledgeClinicAlert(id: number, acknowledgedBy: string)
     return rows[0] ?? null;
   } catch (error) {
     throw wrapDbError('acknowledgeClinicAlert', error);
+  }
+}
+
+export async function getClinicSettings(): Promise<Record<string, string>> {
+  try {
+    const rows = await db.select().from(clinicSettings);
+    const out: Record<string, string> = {};
+    for (const row of rows) {
+      out[row.key] = row.value;
+    }
+    return out;
+  } catch (error) {
+    throw wrapDbError('getClinicSettings', error);
+  }
+}
+
+export async function saveClinicSettings(values: Record<string, string>) {
+  try {
+    for (const [key, value] of Object.entries(values)) {
+      await db
+        .insert(clinicSettings)
+        .values({ key, value, updatedAt: new Date() })
+        .onConflictDoUpdate({
+          target: clinicSettings.key,
+          set: { value, updatedAt: new Date() },
+        });
+    }
+    return await getClinicSettings();
+  } catch (error) {
+    throw wrapDbError('saveClinicSettings', error);
+  }
+}
+
+export async function listPatientAttachments(patientId: number) {
+  try {
+    return await db
+      .select()
+      .from(patientAttachments)
+      .where(eq(patientAttachments.patientId, patientId))
+      .orderBy(desc(patientAttachments.id))
+      .limit(100);
+  } catch (error) {
+    throw wrapDbError('listPatientAttachments', error);
+  }
+}
+
+export async function createPatientAttachment(input: {
+  patientId: number;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  category: string;
+  storageKey: string;
+  uploadedBy: string;
+}) {
+  try {
+    const rows = await db
+      .insert(patientAttachments)
+      .values({
+        patientId: input.patientId,
+        fileName: input.fileName,
+        mimeType: input.mimeType,
+        sizeBytes: Math.max(0, Math.round(input.sizeBytes)),
+        category: input.category,
+        storageKey: input.storageKey,
+        uploadedBy: input.uploadedBy,
+      })
+      .returning();
+    return rows[0];
+  } catch (error) {
+    throw wrapDbError('createPatientAttachment', error);
+  }
+}
+
+export async function getPatientAttachment(id: number) {
+  try {
+    const rows = await db
+      .select()
+      .from(patientAttachments)
+      .where(eq(patientAttachments.id, id))
+      .limit(1);
+    return rows[0] ?? null;
+  } catch (error) {
+    throw wrapDbError('getPatientAttachment', error);
+  }
+}
+
+export async function deletePatientAttachment(id: number) {
+  try {
+    const rows = await db
+      .delete(patientAttachments)
+      .where(eq(patientAttachments.id, id))
+      .returning();
+    return rows[0] ?? null;
+  } catch (error) {
+    throw wrapDbError('deletePatientAttachment', error);
+  }
+}
+
+export async function listTodayVisitsForDisplay() {
+  try {
+    return await db
+      .select({
+        id: visits.id,
+        tokenNumber: visits.tokenNumber,
+        department: visits.department,
+        doctorCode: visits.doctorCode,
+        status: visits.status,
+      })
+      .from(visits)
+      .where(eq(visits.visitDate, getTodayYmd()))
+      .orderBy(asc(visits.tokenNumber), asc(visits.id));
+  } catch (error) {
+    throw wrapDbError('listTodayVisitsForDisplay', error);
   }
 }

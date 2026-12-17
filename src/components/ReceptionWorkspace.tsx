@@ -9,6 +9,7 @@ import {
   Printer,
   Search,
   Send,
+  Tv,
   UserPlus,
   Users,
   X,
@@ -28,11 +29,11 @@ import {
   formatToken,
   getDoctorShortName,
   getStatusLabel,
-  toggleStringItem,
 } from '../utils/clinicLogic.ts';
 import type { ReceptionPage } from '../utils/clinicRoutes.ts';
 import { AppointmentsTab } from './AppointmentsTab.tsx';
 import { PatientDirectoryTab } from './PatientDirectoryTab.tsx';
+import { UpiQrCard } from './UpiQrCard.tsx';
 
 interface ReceptionWorkspaceProps {
   staffList: StaffProfile[];
@@ -105,7 +106,6 @@ export function ReceptionWorkspace({
   visits,
   invoices,
   appointments,
-  templates,
   activePage,
   onNavigatePage,
   onCreatePatient,
@@ -147,7 +147,6 @@ export function ReceptionWorkspace({
   const [department, setDepartment] = useState<Department>('skin');
   const [doctorCode, setDoctorCode] = useState<string>('dr_rajanikant');
   const [visitType, setVisitType] = useState<'New' | 'Follow-up' | 'Procedure'>('New');
-  const [selectedComplaints, setSelectedComplaints] = useState<string[]>([]);
   const [checkInNotes, setCheckInNotes] = useState('');
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkInSuccess, setCheckInSuccess] = useState('');
@@ -192,13 +191,9 @@ export function ReceptionWorkspace({
   }, [patients, patientSearch]);
 
   const deptDoctors = doctors.filter((d) => d.department === department);
-  const deptComplaints = templates.filter(
-    (t) => t.department === department && t.category === 'complaint',
-  );
 
   const switchDepartment = (nextDept: Department) => {
     setDepartment(nextDept);
-    setSelectedComplaints([]);
     const firstDoc = doctors.find((d) => d.department === nextDept);
     if (firstDoc) setDoctorCode(firstDoc.code);
   };
@@ -290,10 +285,9 @@ export function ReceptionWorkspace({
         department,
         doctorCode,
         visitType,
-        chiefComplaints: selectedComplaints,
+        chiefComplaints: [],
         notes: checkInNotes.trim(),
       });
-      setSelectedComplaints([]);
       setCheckInNotes('');
       setCheckInSuccess(
         `Token ${formatToken(created.department, created.tokenNumber)} assigned for ${created.patient.fullName}.`,
@@ -365,6 +359,14 @@ export function ReceptionWorkspace({
             <span className="text-slate-500">Collected:</span>
             <span className="font-mono-tabular font-bold text-slate-900">{formatInr(todayCollected)}</span>
           </div>
+          <button
+            type="button"
+            onClick={() => window.open('/display', '_blank', 'noopener')}
+            className="tap-chip min-h-[42px] px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Tv className="w-3.5 h-3.5" aria-hidden="true" />
+            TV Display
+          </button>
           <button
             type="button"
             onClick={() => setShowNewPatient(true)}
@@ -591,31 +593,6 @@ export function ReceptionWorkspace({
                     {vt}
                   </button>
                 ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <span className="text-xs font-semibold text-slate-700 block">Quick Reason Tags</span>
-              <div className="flex flex-wrap gap-1.5">
-                {deptComplaints.map((c) => {
-                  const picked = selectedComplaints.includes(c.title);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() =>
-                        setSelectedComplaints((prev) => toggleStringItem(prev, c.title))
-                      }
-                      className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
-                        picked
-                          ? 'bg-teal-700 text-white border-teal-700'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {c.title}
-                    </button>
-                  );
-                })}
               </div>
             </div>
 
@@ -1139,6 +1116,17 @@ export function ReceptionWorkspace({
                 </div>
               </div>
             </div>
+
+            {paymentMode === 'UPI' &&
+              Math.max(0, activeInvoice.subtotal - Math.max(0, Math.round(Number(discountInput) || 0))) > 0 && (
+                <UpiQrCard
+                  amount={Math.max(
+                    0,
+                    activeInvoice.subtotal - Math.max(0, Math.round(Number(discountInput) || 0)),
+                  )}
+                  note={activeInvoice.invoiceNumber}
+                />
+              )}
 
             <button
               type="button"

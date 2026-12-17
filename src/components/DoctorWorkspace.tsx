@@ -16,6 +16,7 @@ import {
   Sparkles,
   Stethoscope,
   Trash2,
+  Tv,
   Users,
   X,
 } from 'lucide-react';
@@ -524,8 +525,18 @@ export function DoctorWorkspace({
           ))}
         </div>
 
-        <div className="text-xs font-medium text-slate-600">
-          Cabin: <strong className="text-slate-900">{staff.name}</strong> ({dept.toUpperCase()})
+        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">
+          <span>
+            Cabin: <strong className="text-slate-900">{staff.name}</strong> ({dept.toUpperCase()})
+          </span>
+          <button
+            type="button"
+            onClick={() => window.open('/display', '_blank', 'noopener')}
+            className="tap-chip min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Tv className="w-3.5 h-3.5" aria-hidden="true" />
+            TV Display
+          </button>
         </div>
       </div>
 

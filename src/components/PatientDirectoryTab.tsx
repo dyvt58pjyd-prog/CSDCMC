@@ -26,6 +26,7 @@ import {
   formatToken,
   getDoctorShortName,
 } from '../utils/clinicLogic.ts';
+import { PatientAttachmentsPanel } from './PatientAttachmentsPanel.tsx';
 
 interface PatientFullRecord {
   visits: Omit<VisitRecord, 'patient'>[];
@@ -67,7 +68,7 @@ export function PatientDirectoryTab({
     lockedDepartment ?? 'all',
   );
   const [selectedPatient, setSelectedPatient] = useState<PatientRecord | null>(null);
-  const [recordTab, setRecordTab] = useState<'history' | 'receipts'>('history');
+  const [recordTab, setRecordTab] = useState<'history' | 'receipts' | 'attachments'>('history');
   const [history, setHistory] = useState<Omit<VisitRecord, 'patient'>[]>([]);
   const [patientInvoices, setPatientInvoices] = useState<InvoiceRecord[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -147,7 +148,7 @@ export function PatientDirectoryTab({
 
   const openTimeline = async (
     patient: PatientRecord,
-    initialTab: 'history' | 'receipts' = 'history',
+    initialTab: 'history' | 'receipts' | 'attachments' = 'history',
   ) => {
     setSelectedPatient(patient);
     setRecordTab(initialTab);
@@ -484,6 +485,17 @@ export function PatientDirectoryTab({
                 >
                   Bills & Receipts ({scopedTimeline.invoices.length})
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setRecordTab('attachments')}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    recordTab === 'attachments'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Reports & Files
+                </button>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-xs font-mono-tabular">
@@ -505,6 +517,8 @@ export function PatientDirectoryTab({
             <div className="p-5 overflow-y-auto space-y-3 text-xs">
               {loadingHistory ? (
                 <p className="text-slate-500 py-8 text-center">Loading patient records...</p>
+              ) : recordTab === 'attachments' ? (
+                <PatientAttachmentsPanel patientId={selectedPatient.id} />
               ) : recordTab === 'history' ? (
                 scopedTimeline.visits.length === 0 ? (
                   <p className="text-slate-500 py-8 text-center">

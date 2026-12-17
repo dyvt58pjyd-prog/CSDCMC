@@ -15,8 +15,12 @@ import {
   createClinicAlert,
   createClinicalTemplate,
   createPatient,
+  createPatientAttachment,
   createVisitCheckIn,
   deleteClinicalTemplate,
+  deletePatientAttachment,
+  getClinicSettings,
+  getPatientAttachment,
   getPatientFullRecord,
   getStaffProfileByCode,
   getVisitById,
@@ -24,9 +28,12 @@ import {
   listClinicAlerts,
   listClinicalTemplates,
   listInvoices,
+  listPatientAttachments,
   listPatients,
   listPublicStaffProfiles,
+  listTodayVisitsForDisplay,
   listVisits,
+  saveClinicSettings,
   settleInvoicePayment,
   updateAppointmentStatus,
   updatePatient,
@@ -34,6 +41,13 @@ import {
   updateVisitConsultation,
   upsertInvoiceForVisit,
 } from './db/queries.ts';
+import {
+  buildPatientFileKey,
+  deletePatientFile,
+  getPatientFileSignedUrl,
+  isPatientStorageConfigured,
+  putPatientFile,
+} from './services/storage.ts';
 import { canStaffManageVisit, getTodayYmd } from './utils/clinicLogic.ts';
 import {
   generatePatientCareSheet,
@@ -85,7 +99,7 @@ const requireStaffSession = (
 
 export function createClinicApp(options: ClinicAppOptions = {}): express.Express {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '12mb' }));
 
   const broadcastEvent = options.broadcastEvent ?? (() => {});
   const supportsWs = Boolean(options.supportsWs);
@@ -1015,6 +1029,258 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         res.json(result);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to generate care sheet';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  // Public waiting-room token display (no patient personal data)
+  app.get('/api/public/token-display', async (_req: Request, res: Response) => {
+    try {
+      const [staff, todayVisits] = await Promise.all([
+        listPublicStaffProfiles(),
+        listTodayVisitsForDisplay(),
+      ]);
+      const doctors = staff
+        .filter((s) => s.role === 'doctor' && s.isActive)
+        .map((doc) => {
+          const docVisits = todayVisits.filter((v) => v.doctorCode === doc.code);
+          const current = docVisits.find((v) => v.status === 'in_consultation') ?? null;
+          const waiting = docVisits.filter((v) => v.status === 'waiting').slice(0, 6);
+          return {
+            code: doc.code,
+            name: doc.name,
+            credentials: doc.credentials,
+            department: doc.department,
+            currentToken: current?.tokenNumber ?? null,
+            waitingTokens: waiting.map((v) => v.tokenNumber),
+          };
+        });
+      res.json({
+        clinic: {
+          name: 'Chaudhari Skin and Dental Care Multispeciality Clinic',
+          location: 'Khamgaon, Maharashtra',
+        },
+        today: getTodayYmd(),
+        generatedAt: new Date().toISOString(),
+        doctors,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load token display';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Public UPI details for payment QR
+  app.get('/api/public/upi', async (_req: Request, res: Response) => {
+    try {
+      const settings = await getClinicSettings();
+      res.json({
+        upiId: settings['upiId'] ?? '',
+        payeeName: settings['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load UPI settings';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Clinic settings: staff read, super admin write
+  app.get('/api/settings', requireStaffSession, async (_req: StaffAuthRequest, res: Response) => {
+    try {
+      const settings = await getClinicSettings();
+      res.json({
+        settings: {
+          upiId: settings['upiId'] ?? '',
+          payeeName: settings['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load settings';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.put('/api/settings', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+    try {
+      if (req.staff?.role !== 'super_admin') {
+        res.status(403).json({ error: 'Super Admin access required.' });
+        return;
+      }
+      const body = req.body as { upiId?: string; payeeName?: string };
+      const upiId = (body.upiId ?? '').trim();
+      const payeeName = (body.payeeName ?? '').trim() || 'Chaudhari Skin & Dental Care Clinic';
+      if (upiId && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,}$/.test(upiId)) {
+        res.status(400).json({ error: 'Enter a valid UPI ID, for example clinic@upi.' });
+        return;
+      }
+      if (payeeName.length > 80) {
+        res.status(400).json({ error: 'Payee name must be 80 characters or less.' });
+        return;
+      }
+      const saved = await saveClinicSettings({ upiId, payeeName });
+      res.json({
+        settings: {
+          upiId: saved['upiId'] ?? '',
+          payeeName: saved['payeeName'] ?? payeeName,
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to save settings';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Patient attachments (lab reports, X-rays, photos)
+  app.get(
+    '/api/patients/:id/attachments',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const patientId = Number(req.params['id']);
+        if (!Number.isInteger(patientId) || patientId <= 0) {
+          res.status(400).json({ error: 'Invalid patient ID' });
+          return;
+        }
+        const rows = await listPatientAttachments(patientId);
+        const storageConfigured = isPatientStorageConfigured();
+        const attachments = await Promise.all(
+          rows.map(async (row) => {
+            let url: string | null = null;
+            if (storageConfigured) {
+              try {
+                url = await getPatientFileSignedUrl(row.storageKey);
+              } catch {
+                url = null;
+              }
+            }
+            return {
+              id: row.id,
+              patientId: row.patientId,
+              fileName: row.fileName,
+              mimeType: row.mimeType,
+              sizeBytes: row.sizeBytes,
+              category: row.category,
+              uploadedBy: row.uploadedBy,
+              createdAt: row.createdAt,
+              url,
+            };
+          }),
+        );
+        res.json({ attachments, storageConfigured });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to load attachments';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  app.post(
+    '/api/patients/:id/attachments',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const patientId = Number(req.params['id']);
+        if (!Number.isInteger(patientId) || patientId <= 0) {
+          res.status(400).json({ error: 'Invalid patient ID' });
+          return;
+        }
+        if (!isPatientStorageConfigured()) {
+          res.status(503).json({ error: 'File storage is not configured.' });
+          return;
+        }
+        const body = req.body as {
+          fileName?: string;
+          mimeType?: string;
+          dataBase64?: string;
+          category?: string;
+        };
+        const mimeType = (body.mimeType ?? '').trim().toLowerCase();
+        const allowedMimes = [
+          'image/jpeg',
+          'image/png',
+          'image/webp',
+          'image/gif',
+          'image/heic',
+          'image/heif',
+          'application/pdf',
+        ];
+        if (!allowedMimes.includes(mimeType)) {
+          res.status(400).json({ error: 'Only images and PDF files are allowed.' });
+          return;
+        }
+        const category = ['report', 'xray', 'photo', 'other'].includes(body.category ?? '')
+          ? (body.category as string)
+          : 'other';
+        const rawBase64 = (body.dataBase64 ?? '').replace(/^data:[^;]+;base64,/, '');
+        const buffer = Buffer.from(rawBase64, 'base64');
+        if (buffer.length === 0) {
+          res.status(400).json({ error: 'File is empty.' });
+          return;
+        }
+        if (buffer.length > 8 * 1024 * 1024) {
+          res.status(400).json({ error: 'File is too large. Maximum size is 8 MB.' });
+          return;
+        }
+        const fileName = (body.fileName ?? 'attachment').trim().slice(0, 160) || 'attachment';
+        const storageKey = buildPatientFileKey(patientId, mimeType);
+        await putPatientFile(storageKey, buffer, mimeType);
+        const row = await createPatientAttachment({
+          patientId,
+          fileName,
+          mimeType,
+          sizeBytes: buffer.length,
+          category,
+          storageKey,
+          uploadedBy: req.staff?.name ?? req.staff?.code ?? '',
+        });
+        const url = await getPatientFileSignedUrl(storageKey).catch(() => null);
+        res.status(201).json({
+          attachment: {
+            id: row.id,
+            patientId: row.patientId,
+            fileName: row.fileName,
+            mimeType: row.mimeType,
+            sizeBytes: row.sizeBytes,
+            category: row.category,
+            uploadedBy: row.uploadedBy,
+            createdAt: row.createdAt,
+            url,
+          },
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to upload attachment';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  app.delete(
+    '/api/attachments/:id',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const id = Number(req.params['id']);
+        if (!Number.isInteger(id) || id <= 0) {
+          res.status(400).json({ error: 'Invalid attachment ID' });
+          return;
+        }
+        const row = await getPatientAttachment(id);
+        if (!row) {
+          res.status(404).json({ error: 'Attachment not found' });
+          return;
+        }
+        if (isPatientStorageConfigured()) {
+          try {
+            await deletePatientFile(row.storageKey);
+          } catch (err) {
+            console.error('Failed to delete stored object:', err);
+          }
+        }
+        await deletePatientAttachment(id);
+        res.json({ deletedId: id });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to delete attachment';
         res.status(500).json({ error: message });
       }
     },

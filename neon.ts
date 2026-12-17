@@ -16,6 +16,9 @@ export default defineConfig({
   },
   auth: true,
   aiGateway: true,
+  buckets: {
+    "patient-files": { access: "private" },
+  },
   functions: {
     hello: { name: "Hello World", source: "./hello.ts" },
     clinicpulse: {

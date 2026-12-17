@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Database,
   Plus,
+  QrCode,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -135,6 +136,14 @@ export function SuperAdminWorkspace({
   const [neonHealth, setNeonHealth] = useState<NeonServicesHealthPayload | null>(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
 
+  // UPI payment settings
+  const [upiId, setUpiId] = useState('');
+  const [payeeName, setPayeeName] = useState('Chaudhari Skin & Dental Care Clinic');
+  const [loadingSettings, setLoadingSettings] = useState(false);
+  const [savingUpi, setSavingUpi] = useState(false);
+  const [upiFeedback, setUpiFeedback] = useState('');
+  const [upiError, setUpiError] = useState('');
+
   // Add clinical template
   const [tplDept, setTplDept] = useState<Department>('skin');
   const [tplCategory, setTplCategory] = useState<'complaint' | 'diagnosis' | 'procedure'>('procedure');
@@ -160,6 +169,59 @@ export function SuperAdminWorkspace({
   useEffect(() => {
     void loadNeonHealth();
   }, [staffToken]);
+
+  const loadSettings = async () => {
+    if (!staffToken) return;
+    setLoadingSettings(true);
+    try {
+      const res = await fetch('/api/settings', {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          settings?: { upiId?: string; payeeName?: string };
+        };
+        setUpiId(data.settings?.upiId ?? '');
+        setPayeeName(data.settings?.payeeName || 'Chaudhari Skin & Dental Care Clinic');
+      }
+    } finally {
+      setLoadingSettings(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadSettings();
+  }, [staffToken]);
+
+  const handleSaveUpi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingUpi) return;
+    setSavingUpi(true);
+    setUpiError('');
+    setUpiFeedback('');
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${staffToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ upiId: upiId.trim(), payeeName: payeeName.trim() }),
+      });
+      const data = (await res.json()) as {
+        settings?: { upiId?: string; payeeName?: string };
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Could not save UPI settings');
+      setUpiId(data.settings?.upiId ?? '');
+      setPayeeName(data.settings?.payeeName || 'Chaudhari Skin & Dental Care Clinic');
+      setUpiFeedback('UPI payment details saved. Payment QR codes will use this UPI ID.');
+    } catch (err) {
+      setUpiError(err instanceof Error ? err.message : 'Could not save UPI settings');
+    } finally {
+      setSavingUpi(false);
+    }
+  };
 
   const metrics = useMemo(() => {
     const paidInvoices = invoices.filter((i) => i.status === 'paid');
@@ -296,6 +358,82 @@ export function SuperAdminWorkspace({
               </div>
               <div className="text-xs text-slate-600 mt-1">Unified Khamgaon OPD directory</div>
             </div>
+          </section>
+
+          {/* UPI Payment Settings */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-slate-900 text-teal-300 flex items-center justify-center">
+                <QrCode className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">UPI Payment Settings</h2>
+                <p className="text-xs text-slate-500">
+                  This UPI ID is used to generate payment QR codes at the reception and on receipts.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={(e) => void handleSaveUpi(e)} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label htmlFor="upi-id" className="block font-medium text-slate-700 mb-1">
+                    Clinic UPI ID
+                  </label>
+                  <input
+                    id="upi-id"
+                    type="text"
+                    value={upiId}
+                    onChange={(e) => setUpiId(e.target.value)}
+                    placeholder="clinicname@upi"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Example: chaudhariclinic@okaxis. Leave empty to hide payment QR codes.
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="upi-payee" className="block font-medium text-slate-700 mb-1">
+                    Payee Name (shown in UPI app)
+                  </label>
+                  <input
+                    id="upi-payee"
+                    type="text"
+                    value={payeeName}
+                    onChange={(e) => setPayeeName(e.target.value)}
+                    maxLength={80}
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              {upiFeedback && (
+                <div className="px-3 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-800">
+                  {upiFeedback}
+                </div>
+              )}
+              {upiError && (
+                <div className="px-3 py-2.5 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700">
+                  {upiError}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={savingUpi || loadingSettings}
+                  className="tap-chip min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-semibold cursor-pointer"
+                >
+                  {savingUpi ? 'Saving...' : 'Save UPI Settings'}
+                </button>
+                {loadingSettings && (
+                  <span className="text-xs text-slate-500">Loading saved settings...</span>
+                )}
+              </div>
+            </form>
           </section>
 
           {/* Neon Cloud Services Live Health */}

@@ -20,6 +20,7 @@ import { DoctorWorkspace } from './components/DoctorWorkspace.tsx';
 import { ReceptionWorkspace } from './components/ReceptionWorkspace.tsx';
 import { SuperAdminWorkspace } from './components/SuperAdminWorkspace.tsx';
 import { PrintSheetModal } from './components/PrintSheetModal.tsx';
+import { TokenDisplayScreen } from './components/TokenDisplayScreen.tsx';
 import {
   getDefaultPathForRole,
   resolveClinicRoute,
@@ -162,6 +163,10 @@ export default function App() {
 
   // Keep browser URL & document title aligned with active route and RBAC guard
   useEffect(() => {
+    if (purePath === '/display') {
+      document.title = 'Live Token Display — Chaudhari Skin & Dental Care Clinic';
+      return;
+    }
     document.title = resolvedRoute.pageTitle;
     if (resolvedRoute.section === 'login') {
       if (!purePath.startsWith('/login')) {
@@ -666,6 +671,10 @@ export default function App() {
         : prev,
     );
   };
+
+  if (purePath === '/display') {
+    return <TokenDisplayScreen />;
+  }
 
   if (rosterLoading && staffRoster.length === 0) {
     return (

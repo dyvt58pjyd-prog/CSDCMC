@@ -148,6 +148,26 @@ export const clinicalTemplates = pgTable('clinical_templates', {
   sortOrder: integer('sort_order').notNull().default(0),
 });
 
+export const patientAttachments = pgTable('patient_attachments', {
+  id: serial('id').primaryKey(),
+  patientId: integer('patient_id')
+    .references(() => patients.id)
+    .notNull(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull().default(0),
+  category: text('category').notNull().default('other'), // 'report' | 'xray' | 'photo' | 'other'
+  storageKey: text('storage_key').notNull(),
+  uploadedBy: text('uploaded_by').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const clinicSettings = pgTable('clinic_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull().default(''),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const clinicAlerts = pgTable('clinic_alerts', {
   id: serial('id').primaryKey(),
   senderCode: text('sender_code').notNull(),

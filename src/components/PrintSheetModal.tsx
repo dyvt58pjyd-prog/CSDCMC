@@ -1,6 +1,7 @@
 import { Printer, X } from 'lucide-react';
 import type { InvoiceRecord, StaffProfile, VisitRecord } from '../types/clinic.ts';
 import { formatInr, formatToken } from '../utils/clinicLogic.ts';
+import { UpiQrCard } from './UpiQrCard.tsx';
 
 interface PrintSheetModalProps {
   mode: 'rx' | 'receipt';
@@ -266,6 +267,11 @@ export function PrintSheetModal({
                       <span className="font-mono-tabular">{formatInr(invoice.paidAmount)}</span>
                     </div>
                   </div>
+                  {invoice.paymentMode === 'UPI' && invoice.total > 0 && (
+                    <div className="pt-4 border-t border-slate-200 flex justify-center">
+                      <UpiQrCard amount={invoice.total} note={invoice.invoiceNumber} compact />
+                    </div>
+                  )}
                 </>
               ) : (
                 <p className="text-xs text-slate-500">Invoice not yet generated for this visit.</p>
