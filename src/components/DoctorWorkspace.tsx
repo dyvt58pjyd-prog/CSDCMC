@@ -1244,7 +1244,7 @@ export function DoctorWorkspace({
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Doctor mobile navigation"
-        className="mobile-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-4 gap-1"
+        className="mobile-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-1.5 grid grid-cols-4 gap-1"
       >
         {(
           [
@@ -1265,8 +1265,9 @@ export function DoctorWorkspace({
               key={item.id}
               type="button"
               onClick={() => goToPage(item.id)}
-              className={`min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
-                active ? 'bg-slate-900 text-white' : 'text-slate-600'
+              aria-current={active ? "page" : undefined}
+              className={`tap-chip min-h-[48px] px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-semibold cursor-pointer ${
+                active ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
               }`}
             >
               <Icon className="w-4 h-4" aria-hidden="true" />

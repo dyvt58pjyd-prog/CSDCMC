@@ -122,12 +122,10 @@ a {
   0% {
     opacity: 0;
     transform: translateY(10px) scale(0.995);
-    filter: blur(3px);
   }
   100% {
     opacity: 1;
     transform: none;
-    filter: blur(0);
   }
 }
 
@@ -194,8 +192,11 @@ a {
   to { transform: rotate(360deg); }
 }
 
+/* Use backwards fill (not both) so no transform remains after the animation.
+   A lingering transform/filter creates a containing block for fixed children
+   such as the mobile bottom navigation bar. */
 .animate-panel-enter {
-  animation: clinicFadeSlideUp 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: clinicFadeSlideUp 320ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-modal-pop {
@@ -232,7 +233,7 @@ a {
 
 /* Staggered reveal for grids and lists */
 .stagger-children > * {
-  animation: clinicFadeSlideUp 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: clinicFadeSlideUp 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 .stagger-children > *:nth-child(2) { animation-delay: 45ms; }
 .stagger-children > *:nth-child(3) { animation-delay: 90ms; }
