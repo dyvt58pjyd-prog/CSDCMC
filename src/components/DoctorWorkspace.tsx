@@ -1,0 +1,1478 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  BellRing,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ClipboardList,
+  Copy,
+  History,
+  Plus,
+  Printer,
+  Receipt,
+  Send,
+  Sparkles,
+  Stethoscope,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import type {
+  ClinicalFindingsPayload,
+  PrescriptionItem,
+  ProcedureItem,
+} from '../db/schema.ts';
+import type {
+  AppointmentRecord,
+  ClinicalTemplate,
+  Department,
+  InvoiceRecord,
+  PatientRecord,
+  StaffProfile,
+  VisitRecord,
+} from '../types/clinic.ts';
+import {
+  FOLLOW_UP_INTERVALS,
+  SKIN_BODY_REGIONS,
+  SKIN_MORPHOLOGIES,
+  applyRxBundle,
+  calculateInvoiceTotals,
+  computeFollowUpDate,
+  filterPatientsForDepartment,
+  filterRecordsByDepartment,
+  formatInr,
+  formatRxWhatsAppSummary,
+  formatToken,
+  getDoctorShortName,
+  getStatusLabel,
+  toggleStringItem,
+} from '../utils/clinicLogic.ts';
+import type { DoctorPage } from '../utils/clinicRoutes.ts';
+import { AppointmentsTab } from './AppointmentsTab.tsx';
+import { DentalOdontogramPanel } from './DentalOdontogramPanel.tsx';
+import { PatientDirectoryTab } from './PatientDirectoryTab.tsx';
+
+interface DoctorWorkspaceProps {
+  staff: StaffProfile;
+  staffList: StaffProfile[];
+  visits: VisitRecord[];
+  patients: PatientRecord[];
+  appointments: AppointmentRecord[];
+  templates: ClinicalTemplate[];
+  activePage?: DoctorPage;
+  onNavigatePage?: (page: DoctorPage) => void;
+  onSaveVisit: (
+    visitId: number,
+    payload: {
+      status?: string;
+      doctorCode?: string;
+      chiefComplaints?: string[];
+      clinicalFindings?: ClinicalFindingsPayload;
+      diagnosis?: string[];
+      procedures?: ProcedureItem[];
+      prescriptions?: PrescriptionItem[];
+      advice?: string;
+      followUpDays?: number | null;
+      consultationFee?: number;
+      notes?: string;
+      sendToBilling?: boolean;
+    },
+  ) => Promise<VisitRecord>;
+  onFetchPatientHistory: (patientId: number) => Promise<{
+    visits: Omit<VisitRecord, 'patient'>[];
+    invoices: InvoiceRecord[];
+  }>;
+  onUpdatePatient: (
+    id: number,
+    payload: {
+      phone?: string;
+      address?: string;
+      city?: string;
+      allergies?: string;
+      medicalHistory?: string;
+    },
+  ) => Promise<PatientRecord>;
+  onReferPatient: (
+    visitId: number,
+    payload: { targetDepartment: Department; targetDoctorCode: string; reason: string },
+  ) => Promise<void>;
+  onBookAppointment: (payload: {
+    patientId: number;
+    department: Department;
+    doctorCode: string;
+    appointmentDate: string;
+    timeSlot: string;
+    reason?: string;
+  }) => Promise<void>;
+  onCheckInAppointment: (appointmentId: number) => Promise<void>;
+  onCancelAppointment: (appointmentId: number) => Promise<void>;
+  onSendAlert: (payload: {
+    targetRole: string;
+    targetCode?: string;
+    alertType: 'call' | 'command' | 'urgent';
+    message: string;
+  }) => Promise<void>;
+  onGenerateCareSheet: (payload: {
+    patientName: string;
+    department: Department;
+    diagnosis: string[];
+    procedures: string[];
+    medicines: string[];
+  }) => Promise<{
+    ok: boolean;
+    model?: string;
+    careSheet?: string;
+    creditsRequired?: boolean;
+    recoveryUrl?: string;
+    error?: string;
+  }>;
+  onOpenPrintRx: (visit: VisitRecord) => void;
+  onOpenPrintReceipt: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+}
+
+const CABIN_QUICK_COMMANDS = [
+  { label: 'Call Receptionist', message: 'Please come to consultation cabin immediately', type: 'call' as const },
+  { label: 'Send Next Patient', message: 'Cabin free — please send next waiting patient', type: 'command' as const },
+  { label: 'Assist in Cabin', message: 'Need chair-side clinical assistant in cabin', type: 'call' as const },
+  { label: 'Bring Consent / X-Ray', message: 'Please bring consent form / RVG X-Ray printout', type: 'command' as const },
+  { label: 'Urgent Help', message: 'Urgent assistance required inside doctor cabin', type: 'urgent' as const },
+];
+
+export function DoctorWorkspace({
+  staff,
+  staffList,
+  visits,
+  patients,
+  appointments,
+  templates,
+  activePage,
+  onNavigatePage,
+  onSaveVisit,
+  onFetchPatientHistory,
+  onUpdatePatient,
+  onReferPatient,
+  onBookAppointment,
+  onCheckInAppointment,
+  onCancelAppointment,
+  onSendAlert,
+  onGenerateCareSheet,
+  onOpenPrintRx,
+  onOpenPrintReceipt,
+}: DoctorWorkspaceProps) {
+  const dept: Department = staff.department === 'dental' ? 'dental' : 'skin';
+  const isDental = dept === 'dental';
+
+  const [mainTab, setMainTab] = useState<'opd' | 'patients' | 'schedule'>(() =>
+    activePage === 'patients' ? 'patients' : activePage === 'schedule' ? 'schedule' : 'opd',
+  );
+  const [mobileOpdPane, setMobileOpdPane] = useState<'queue' | 'consult'>(() =>
+    activePage === 'consult' ? 'consult' : 'queue',
+  );
+
+  useEffect(() => {
+    if (!activePage) return;
+    if (activePage === 'queue' || activePage === 'consult') {
+      setMainTab('opd');
+      setMobileOpdPane(activePage);
+    } else if (activePage === 'patients') {
+      setMainTab('patients');
+    } else if (activePage === 'schedule') {
+      setMainTab('schedule');
+    }
+  }, [activePage]);
+
+  const goToPage = useCallback(
+    (page: DoctorPage) => {
+      if (page === 'queue' || page === 'consult') {
+        setMainTab('opd');
+        setMobileOpdPane(page);
+      } else if (page === 'patients') {
+        setMainTab('patients');
+      } else if (page === 'schedule') {
+        setMainTab('schedule');
+      }
+      onNavigatePage?.(page);
+    },
+    [onNavigatePage],
+  );
+
+  const [queueFilter, setQueueFilter] = useState<'mine' | 'all_dept'>('mine');
+  const [selectedVisitId, setSelectedVisitId] = useState<number | null>(null);
+
+  // Consultation Draft
+  const [complaints, setComplaints] = useState<string[]>([]);
+  const [findings, setFindings] = useState<ClinicalFindingsPayload>({});
+  const [diagnosis, setDiagnosis] = useState<string[]>([]);
+  const [procedures, setProcedures] = useState<ProcedureItem[]>([]);
+  const [prescriptions, setPrescriptions] = useState<PrescriptionItem[]>([]);
+  const [advice, setAdvice] = useState('');
+  const [followUpDays, setFollowUpDays] = useState<number | null>(null);
+  const [consultationFee, setConsultationFee] = useState<number>(staff.defaultFee || 300);
+  const [notes, setNotes] = useState('');
+  const [activeToothFromChart, setActiveToothFromChart] = useState<string | null>(null);
+
+  // Custom inline builders
+  const [customDiagnosis, setCustomDiagnosis] = useState('');
+  const [newMed, setNewMed] = useState<PrescriptionItem>({
+    medicine: '',
+    dosage: '1 Tab',
+    frequency: 'BD (After Meal)',
+    duration: '5 days',
+    instructions: '',
+  });
+
+  // Previous visit odontogram carry-forward state
+  const [patientHistoryVisits, setPatientHistoryVisits] = useState<Omit<VisitRecord, 'patient'>[]>([]);
+  const [patientHistoryInvoices, setPatientHistoryInvoices] = useState<InvoiceRecord[]>([]);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+
+  // Intercom state
+  const [customIntercom, setCustomIntercom] = useState('');
+  const [sendingAlert, setSendingAlert] = useState(false);
+
+  // Cross-department referral modal
+  const [showReferModal, setShowReferModal] = useState(false);
+  const [referReason, setReferReason] = useState('');
+  const [referTargetDoc, setReferTargetDoc] = useState('');
+  const [referring, setReferring] = useState(false);
+
+  // AI Care Sheet modal
+  const [careSheetModal, setCareSheetModal] = useState<{
+    open: boolean;
+    loading: boolean;
+    ok?: boolean;
+    model?: string;
+    careSheet?: string;
+    creditsRequired?: boolean;
+    recoveryUrl?: string;
+    error?: string;
+  }>({ open: false, loading: false });
+
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState('');
+  const [copiedRx, setCopiedRx] = useState(false);
+
+  const deptPatients = useMemo(
+    () => filterPatientsForDepartment(patients, visits, appointments, dept),
+    [patients, visits, appointments, dept],
+  );
+
+  const visibleQueue = useMemo(() => {
+    return visits.filter((v) => {
+      if (v.department !== dept) return false;
+      if (isDental && queueFilter === 'all_dept') return true;
+      return v.doctorCode === staff.code;
+    });
+  }, [visits, dept, isDental, queueFilter, staff.code]);
+
+  const selectedVisit = useMemo(() => {
+    if (selectedVisitId) {
+      const found = visibleQueue.find((v) => v.id === selectedVisitId);
+      if (found) return found;
+    }
+    return (
+      visibleQueue.find((v) => v.status === 'in_consultation' || v.status === 'waiting') ??
+      visibleQueue[0] ??
+      null
+    );
+  }, [visibleQueue, selectedVisitId]);
+
+  useEffect(() => {
+    if (!selectedVisit) return;
+    setComplaints(selectedVisit.chiefComplaints ?? []);
+    setFindings(selectedVisit.clinicalFindings ?? {});
+    setDiagnosis(selectedVisit.diagnosis ?? []);
+    setProcedures(selectedVisit.procedures ?? []);
+    setPrescriptions(selectedVisit.prescriptions ?? []);
+    setAdvice(selectedVisit.advice ?? '');
+    setFollowUpDays(selectedVisit.followUpDays ?? null);
+    setConsultationFee(selectedVisit.consultationFee ?? staff.defaultFee);
+    setNotes(selectedVisit.notes ?? '');
+    setActiveToothFromChart(null);
+
+    let cancelled = false;
+    void onFetchPatientHistory(selectedVisit.patientId).then((rec) => {
+      if (cancelled) return;
+      const scoped = filterRecordsByDepartment(rec.visits ?? [], rec.invoices ?? [], dept);
+      setPatientHistoryVisits(scoped.visits);
+      setPatientHistoryInvoices(scoped.invoices);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVisit?.id, dept]);
+
+  const previousDentalVisit = useMemo(() => {
+    if (!selectedVisit || !isDental) return null;
+    return (
+      patientHistoryVisits.find(
+        (hv) =>
+          hv.id !== selectedVisit.id &&
+          hv.department === 'dental' &&
+          hv.clinicalFindings?.odontogramPayload &&
+          Object.keys(hv.clinicalFindings.odontogramPayload).length > 0,
+      ) ?? null
+    );
+  }, [patientHistoryVisits, selectedVisit, isDental]);
+
+  const deptTemplates = useMemo(
+    () => templates.filter((t) => t.department === dept),
+    [templates, dept],
+  );
+  const complaintChips = deptTemplates.filter((t) => t.category === 'complaint');
+  const diagnosisChips = deptTemplates.filter((t) => t.category === 'diagnosis');
+  const procedureChips = deptTemplates.filter((t) => t.category === 'procedure');
+  const rxBundles = deptTemplates.filter((t) => t.category === 'rx_bundle');
+
+  const otherDeptDoctors = useMemo(() => {
+    const targetDept: Department = dept === 'skin' ? 'dental' : 'skin';
+    return staffList.filter((s) => s.role === 'doctor' && s.isActive && s.department === targetDept);
+  }, [staffList, dept]);
+
+  useEffect(() => {
+    if (otherDeptDoctors[0] && !referTargetDoc) {
+      setReferTargetDoc(otherDeptDoctors[0].code);
+    }
+  }, [otherDeptDoctors, referTargetDoc]);
+
+  const handleChartSync = useCallback(
+    (data: {
+      odontogramPayload: Record<string, unknown>;
+      odontogramSummary: string[];
+      selectedTooth: string | null;
+    }) => {
+      setActiveToothFromChart(data.selectedTooth);
+      setFindings((prev) => ({
+        ...prev,
+        odontogramPayload: data.odontogramPayload,
+        odontogramSummary: data.odontogramSummary,
+      }));
+    },
+    [],
+  );
+
+  const toggleProcedure = (chip: ClinicalTemplate) => {
+    const toothLabel = isDental && activeToothFromChart ? activeToothFromChart : undefined;
+    const exists = procedures.some(
+      (p) => p.name === chip.title && (p.tooth ?? undefined) === toothLabel,
+    );
+    if (exists) {
+      setProcedures((prev) =>
+        prev.filter((p) => !(p.name === chip.title && (p.tooth ?? undefined) === toothLabel)),
+      );
+    } else {
+      setProcedures((prev) => [
+        ...prev,
+        { name: chip.title, fee: chip.defaultFee, ...(toothLabel ? { tooth: toothLabel } : {}) },
+      ]);
+    }
+  };
+
+  const handleAddCustomMed = () => {
+    if (!newMed.medicine.trim()) return;
+    setPrescriptions((prev) => [...prev, { ...newMed, medicine: newMed.medicine.trim() }]);
+    setNewMed((prev) => ({ ...prev, medicine: '', instructions: '' }));
+  };
+
+  const saveVisitDraft = async (sendToBilling: boolean) => {
+    if (!selectedVisit || saving) return;
+    setSaving(true);
+    setToast('');
+    try {
+      const updated = await onSaveVisit(selectedVisit.id, {
+        status: sendToBilling ? 'billing_pending' : 'in_consultation',
+        doctorCode: staff.code,
+        chiefComplaints: complaints,
+        clinicalFindings: findings,
+        diagnosis,
+        procedures,
+        prescriptions,
+        advice,
+        followUpDays,
+        consultationFee,
+        notes,
+        sendToBilling,
+      });
+      setToast(
+        sendToBilling
+          ? `Token ${formatToken(updated.department, updated.tokenNumber)} sent to Reception Billing!`
+          : 'Consultation draft saved to Neon Postgres.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSendCabinIntercom = async (
+    message: string,
+    alertType: 'call' | 'command' | 'urgent' = 'call',
+  ) => {
+    if (!message.trim() || sendingAlert) return;
+    setSendingAlert(true);
+    try {
+      await onSendAlert({
+        targetRole: 'reception',
+        targetCode: 'reception',
+        alertType,
+        message: message.trim(),
+      });
+      setCustomIntercom('');
+      setToast('Intercom alert sent to Reception Desk.');
+    } finally {
+      setSendingAlert(false);
+    }
+  };
+
+  const handleGenerateAiCareSheet = async () => {
+    if (!selectedVisit) return;
+    setCareSheetModal({ open: true, loading: true });
+    try {
+      const res = await onGenerateCareSheet({
+        patientName: selectedVisit.patient.fullName,
+        department: dept,
+        diagnosis,
+        procedures: procedures.map((p) => (p.tooth ? `${p.name} (#${p.tooth})` : p.name)),
+        medicines: prescriptions.map((r) => r.medicine),
+      });
+      setCareSheetModal({ open: true, loading: false, ...res });
+    } catch (err) {
+      setCareSheetModal({
+        open: true,
+        loading: false,
+        error: err instanceof Error ? err.message : 'Unable to generate care sheet',
+      });
+    }
+  };
+
+  const handleCopyRx = async () => {
+    if (!selectedVisit) return;
+    const fDate =
+      followUpDays && followUpDays > 0
+        ? computeFollowUpDate(selectedVisit.visitDate, followUpDays)
+        : selectedVisit.followUpDate;
+    const text = formatRxWhatsAppSummary({
+      patientName: selectedVisit.patient.fullName,
+      doctorName: staff.name,
+      visitDate: selectedVisit.visitDate,
+      diagnosis,
+      prescriptions,
+      advice,
+      followUpDate: fDate,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedRx(true);
+      setTimeout(() => setCopiedRx(false), 2000);
+    } catch {
+      // Clipboard unsupported
+    }
+  };
+
+  const handleRefer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedVisit || !referTargetDoc || referring) return;
+    setReferring(true);
+    try {
+      const targetDept: Department = dept === 'skin' ? 'dental' : 'skin';
+      await onReferPatient(selectedVisit.id, {
+        targetDepartment: targetDept,
+        targetDoctorCode: referTargetDoc,
+        reason: referReason.trim() || `${dept.toUpperCase()} cross-consultation referral`,
+      });
+      setShowReferModal(false);
+      setReferReason('');
+      setToast(`Patient referred to ${getDoctorShortName(referTargetDoc)}.`);
+    } finally {
+      setReferring(false);
+    }
+  };
+
+  const liveTotal = calculateInvoiceTotals(consultationFee, procedures, 0).total;
+
+  return (
+    <div className="space-y-4 pb-24 lg:pb-6 animate-panel-enter">
+      {/* Desktop View Switcher + Cabin Quick Intercom */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="hidden lg:flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-1">
+          {(
+            [
+              { id: 'opd', page: 'queue' as DoctorPage, label: `Today's OPD (${visibleQueue.length})` },
+              {
+                id: 'patients',
+                page: 'patients' as DoctorPage,
+                label: `${isDental ? 'Dental' : 'Skin'} Records (${deptPatients.length})`,
+              },
+              { id: 'schedule', page: 'schedule' as DoctorPage, label: 'Appointments & Follow-Ups' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => goToPage(tab.page)}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                mainTab === tab.id
+                  ? isDental
+                    ? 'bg-indigo-700 text-white'
+                    : 'bg-teal-700 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="text-xs font-medium text-slate-600">
+          Cabin: <strong className="text-slate-900">{staff.name}</strong> ({dept.toUpperCase()})
+        </div>
+      </div>
+
+      {/* 1-Tap Cabin -> Reception Intercom Bar */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+            <BellRing
+              className={`w-4 h-4 ${isDental ? 'text-indigo-700' : 'text-teal-700'}`}
+              aria-hidden="true"
+            />
+            <span>Cabin Intercom to Reception</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {CABIN_QUICK_COMMANDS.map((cmd) => (
+              <button
+                key={cmd.label}
+                type="button"
+                disabled={sendingAlert}
+                onClick={() => void handleSendCabinIntercom(cmd.message, cmd.type)}
+                className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                  cmd.type === 'urgent'
+                    ? 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100'
+                    : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                {cmd.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSendCabinIntercom(customIntercom, 'command');
+          }}
+          className="flex gap-2"
+        >
+          <input
+            type="text"
+            value={customIntercom}
+            onChange={(e) => setCustomIntercom(e.target.value)}
+            placeholder="Type custom command for Reception Desk..."
+            aria-label="Custom intercom command"
+            className="flex-1 min-h-[40px] px-3 py-1.5 text-xs border border-slate-200 rounded-xl"
+          />
+          <button
+            type="submit"
+            disabled={!customIntercom.trim() || sendingAlert}
+            className="tap-chip min-h-[40px] px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" aria-hidden="true" />
+            Send
+          </button>
+        </form>
+      </section>
+
+      {toast && (
+        <div className="px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-800 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            {toast}
+          </span>
+          <button
+            type="button"
+            onClick={() => setToast('')}
+            className="text-emerald-700 hover:text-emerald-900 font-semibold cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {mainTab === 'opd' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Queue Pane */}
+          <aside
+            className={`lg:col-span-4 bg-white border border-slate-200 rounded-2xl overflow-hidden ${
+              mobileOpdPane === 'queue' ? 'block' : 'hidden lg:block'
+            }`}
+          >
+            <div className="p-4 border-b border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900">Waiting & Active Tokens</h2>
+                <span className="font-mono-tabular text-xs font-semibold text-slate-500">
+                  {visibleQueue.length}
+                </span>
+              </div>
+              {isDental && (
+                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setQueueFilter('mine')}
+                    className={`min-h-[34px] rounded-lg font-semibold cursor-pointer ${
+                      queueFilter === 'mine' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    My Patients
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQueueFilter('all_dept')}
+                    className={`min-h-[34px] rounded-lg font-semibold cursor-pointer ${
+                      queueFilter === 'all_dept'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    All Dental
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="divide-y divide-slate-100 max-h-[65vh] overflow-y-auto">
+              {visibleQueue.length === 0 ? (
+                <p className="p-6 text-center text-xs text-slate-500">
+                  No tokens queued yet today.
+                </p>
+              ) : (
+                visibleQueue.map((v) => {
+                  const active = selectedVisit?.id === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVisitId(v.id);
+                        goToPage('consult');
+                      }}
+                      className={`w-full text-left p-3.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                        active
+                          ? isDental
+                            ? 'bg-indigo-50/90 border-l-4 border-l-indigo-700'
+                            : 'bg-teal-50/90 border-l-4 border-l-teal-700'
+                          : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-tabular text-xs font-bold text-slate-900">
+                            {formatToken(v.department, v.tokenNumber)}
+                          </span>
+                          <span className="text-xs font-bold text-slate-900 truncate">
+                            {v.patient.fullName}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {v.patient.age}y/{v.patient.gender} · {v.visitType} ·{' '}
+                          {getStatusLabel(v.status)}
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-mono-tabular text-slate-500 shrink-0">
+                        {v.patient.city}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          {/* Right Clinical Consultation Desk */}
+          <section
+            className={`lg:col-span-8 space-y-4 ${
+              mobileOpdPane === 'consult' ? 'block' : 'hidden lg:block'
+            }`}
+          >
+            {!selectedVisit ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-xs text-slate-500">
+                Select a patient token from the queue to begin clinical charting and prescribing.
+              </div>
+            ) : (
+              <>
+                {/* Patient Clinical Banner */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`font-mono-tabular text-xs font-bold px-2.5 py-1 rounded-lg ${
+                            isDental ? 'bg-indigo-700 text-white' : 'bg-teal-700 text-white'
+                          }`}
+                        >
+                          {formatToken(selectedVisit.department, selectedVisit.tokenNumber)}
+                        </span>
+                        <h2 className="text-lg font-bold text-slate-900">
+                          {selectedVisit.patient.fullName}
+                        </h2>
+                        <span className="text-xs text-slate-500 font-mono-tabular">
+                          {selectedVisit.patient.uhid}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1">
+                        {selectedVisit.patient.age}y / {selectedVisit.patient.gender} · Mobile:{' '}
+                        <span className="font-mono-tabular">{selectedVisit.patient.phone}</span> ·{' '}
+                        {[selectedVisit.patient.address, selectedVisit.patient.city]
+                          .filter(Boolean)
+                          .join(', ')}
+                      </p>
+                      {selectedVisit.patient.allergies &&
+                        !['none', 'none known'].includes(
+                          selectedVisit.patient.allergies.toLowerCase(),
+                        ) && (
+                          <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            Allergy Alert: {selectedVisit.patient.allergies}
+                          </div>
+                        )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowHistoryModal(true)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <History className="w-3.5 h-3.5" aria-hidden="true" />
+                        {isDental ? 'Dental' : 'Skin'} History & Receipts ({patientHistoryVisits.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowReferModal(true)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                        Refer {isDental ? 'Skin' : 'Dental'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Dental Odontogram (Mounted ONCE) OR Skin Quick Exam */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <Stethoscope
+                        className={`w-4 h-4 ${isDental ? 'text-indigo-700' : 'text-teal-700'}`}
+                        aria-hidden="true"
+                      />
+                      {isDental
+                        ? 'Interactive Dental Odontogram & RVG Notes'
+                        : 'Dermatology Body Region & Morphology'}
+                    </h3>
+                  </div>
+
+                  {isDental ? (
+                    <DentalOdontogramPanel
+                      visitId={selectedVisit.id}
+                      initialPayload={selectedVisit.clinicalFindings?.odontogramPayload}
+                      previousVisitPayload={previousDentalVisit?.clinicalFindings?.odontogramPayload}
+                      previousVisitDate={previousDentalVisit?.visitDate}
+                      xrayReferenceNote={findings.xrayReferenceNote ?? ''}
+                      onChangeXrayNote={(note) =>
+                        setFindings((prev) => ({ ...prev, xrayReferenceNote: note }))
+                      }
+                      onChartSync={handleChartSync}
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      <div>
+                        <span className="text-xs font-semibold text-slate-700 block mb-1.5">
+                          Affected Body Regions
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {SKIN_BODY_REGIONS.map((reg) => {
+                            const active = (findings.bodyRegions ?? []).includes(reg);
+                            return (
+                              <button
+                                key={reg}
+                                type="button"
+                                onClick={() =>
+                                  setFindings((prev) => ({
+                                    ...prev,
+                                    bodyRegions: toggleStringItem(prev.bodyRegions ?? [], reg),
+                                  }))
+                                }
+                                className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
+                                  active
+                                    ? 'bg-teal-700 text-white border-teal-700'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                {reg}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div>
+                        <span className="text-xs font-semibold text-slate-700 block mb-1.5">
+                          Lesion Morphology
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {SKIN_MORPHOLOGIES.map((morph) => {
+                            const active = (findings.morphologies ?? []).includes(morph);
+                            return (
+                              <button
+                                key={morph}
+                                type="button"
+                                onClick={() =>
+                                  setFindings((prev) => ({
+                                    ...prev,
+                                    morphologies: toggleStringItem(prev.morphologies ?? [], morph),
+                                  }))
+                                }
+                                className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
+                                  active
+                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                {morph}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Complaints, Diagnosis & Procedures */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-bold text-slate-900 block">Chief Complaints</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {complaintChips.map((chip) => {
+                        const picked = complaints.includes(chip.title);
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() =>
+                              setComplaints((prev) => toggleStringItem(prev, chip.title))
+                            }
+                            className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
+                              picked
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {chip.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <span className="text-xs font-bold text-slate-900 block">Clinical Diagnosis</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {diagnosisChips.map((chip) => {
+                        const picked = diagnosis.includes(chip.title);
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() =>
+                              setDiagnosis((prev) => toggleStringItem(prev, chip.title))
+                            }
+                            className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
+                              picked
+                                ? isDental
+                                  ? 'bg-indigo-700 text-white border-indigo-700'
+                                  : 'bg-teal-700 text-white border-teal-700'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {chip.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={customDiagnosis}
+                        onChange={(e) => setCustomDiagnosis(e.target.value)}
+                        placeholder="Add custom diagnosis..."
+                        aria-label="Custom diagnosis"
+                        className="flex-1 min-h-[38px] px-3 py-1.5 text-xs border border-slate-200 rounded-xl"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!customDiagnosis.trim()) return;
+                          setDiagnosis((prev) =>
+                            toggleStringItem(prev, customDiagnosis.trim()),
+                          );
+                          setCustomDiagnosis('');
+                        }}
+                        className="min-h-[38px] px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900">
+                        Procedures Performed / Billable Services
+                      </span>
+                      {isDental && activeToothFromChart && (
+                        <span className="text-[11px] font-mono-tabular font-semibold text-indigo-800 bg-indigo-50 px-2 py-0.5 rounded-md">
+                          Tagging Tooth #{activeToothFromChart}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {procedureChips.map((chip) => {
+                        const toothLabel =
+                          isDental && activeToothFromChart ? activeToothFromChart : undefined;
+                        const active = procedures.some(
+                          (p) => p.name === chip.title && (p.tooth ?? undefined) === toothLabel,
+                        );
+                        return (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() => toggleProcedure(chip)}
+                            className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
+                              active
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {chip.title} ({formatInr(chip.defaultFee)})
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {procedures.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {procedures.map((proc, idx) => (
+                          <div
+                            key={`${proc.name}-${idx}`}
+                            className="inline-flex items-center gap-2 px-2.5 py-1 bg-slate-100 rounded-lg text-xs"
+                          >
+                            <span className="font-semibold text-slate-900">
+                              {proc.tooth ? `${proc.name} (#${proc.tooth})` : proc.name}
+                            </span>
+                            <span className="font-mono-tabular text-slate-600">
+                              {formatInr(proc.fee)}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Remove procedure ${proc.name}`}
+                              onClick={() =>
+                                setProcedures((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-slate-400 hover:text-red-600 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Rx Prescribing + Care Sheet + Follow-Up */}
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      1-Tap Prescription Bundles (Rx)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleGenerateAiCareSheet()}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
+                      AI Care Sheet
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {rxBundles.map((bundle) => (
+                      <button
+                        key={bundle.id}
+                        type="button"
+                        onClick={() =>
+                          setPrescriptions((prev) =>
+                            applyRxBundle(prev, bundle.payload.items ?? []),
+                          )
+                        }
+                        className="tap-chip min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        {bundle.title}
+                      </button>
+                    ))}
+                  </div>
+
+                  {prescriptions.length > 0 && (
+                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
+                      {prescriptions.map((rx, idx) => (
+                        <div
+                          key={`${rx.medicine}-${idx}`}
+                          className="p-3 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-slate-900">{rx.medicine}</div>
+                            <div className="text-slate-500">
+                              {rx.dosage} · {rx.frequency} · {rx.duration}
+                              {rx.instructions ? ` — ${rx.instructions}` : ''}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Remove medicine ${rx.medicine}`}
+                            onClick={() =>
+                              setPrescriptions((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Add Custom Medicine */}
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
+                    <input
+                      type="text"
+                      value={newMed.medicine}
+                      onChange={(e) => setNewMed((m) => ({ ...m, medicine: e.target.value }))}
+                      placeholder="Add medicine name..."
+                      aria-label="Medicine name"
+                      className="sm:col-span-2 min-h-[40px] px-3 py-1.5 border border-slate-200 rounded-xl"
+                    />
+                    <input
+                      type="text"
+                      value={newMed.frequency}
+                      onChange={(e) => setNewMed((m) => ({ ...m, frequency: e.target.value }))}
+                      placeholder="Frequency (BD/OD)"
+                      aria-label="Dosage frequency"
+                      className="min-h-[40px] px-3 py-1.5 border border-slate-200 rounded-xl"
+                    />
+                    <input
+                      type="text"
+                      value={newMed.duration}
+                      onChange={(e) => setNewMed((m) => ({ ...m, duration: e.target.value }))}
+                      placeholder="Duration"
+                      aria-label="Duration"
+                      className="min-h-[40px] px-3 py-1.5 border border-slate-200 rounded-xl"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomMed}
+                      className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 font-semibold text-slate-800 cursor-pointer"
+                    >
+                      + Add Rx
+                    </button>
+                  </div>
+
+                  {/* Advice, Follow-Up & Consult Fee */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100">
+                    <div>
+                      <label htmlFor="doc-advice" className="block font-semibold text-slate-700 mb-1">
+                        Clinical Advice
+                      </label>
+                      <input
+                        id="doc-advice"
+                        type="text"
+                        value={advice}
+                        onChange={(e) => setAdvice(e.target.value)}
+                        placeholder="e.g. Warm saline rinses / Sunscreen SPF 50 daily"
+                        className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="doc-fee" className="block font-semibold text-slate-700 mb-1">
+                        Consultation Fee (INR)
+                      </label>
+                      <input
+                        id="doc-fee"
+                        type="number"
+                        min={0}
+                        value={consultationFee}
+                        onChange={(e) => setConsultationFee(Math.max(0, Number(e.target.value)))}
+                        className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-semibold text-slate-700 block">
+                      1-Tap Follow-Up Interval
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {FOLLOW_UP_INTERVALS.map((iv) => (
+                        <button
+                          key={iv.days}
+                          type="button"
+                          onClick={() =>
+                            setFollowUpDays((prev) => (prev === iv.days ? null : iv.days))
+                          }
+                          className={`tap-chip min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer ${
+                            followUpDays === iv.days
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-slate-50 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {iv.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Sticky Action Bar */}
+                  <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs">
+                      <span className="text-slate-500">Billable Total: </span>
+                      <span className="font-mono-tabular text-sm font-extrabold text-slate-900">
+                        {formatInr(liveTotal)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyRx()}
+                        className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedRx ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        {copiedRx ? 'Copied' : 'Copy Rx'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenPrintRx({
+                            ...selectedVisit,
+                            chiefComplaints: complaints,
+                            clinicalFindings: findings,
+                            diagnosis,
+                            procedures,
+                            prescriptions,
+                            advice,
+                            consultationFee,
+                          })
+                        }
+                        className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                        Print Rx
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void saveVisitDraft(false)}
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-900 cursor-pointer"
+                      >
+                        Save Draft
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void saveVisitDraft(true)}
+                        className={`tap-chip min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-semibold cursor-pointer ${
+                          isDental
+                            ? 'bg-indigo-700 hover:bg-indigo-800'
+                            : 'bg-teal-700 hover:bg-teal-800'
+                        }`}
+                      >
+                        {saving ? 'Saving...' : 'Complete & Send to Billing'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {mainTab === 'patients' && (
+        <PatientDirectoryTab
+          patients={deptPatients}
+          visits={visits}
+          appointments={appointments}
+          lockedDepartment={dept}
+          onFetchPatientHistory={onFetchPatientHistory}
+          onUpdatePatient={onUpdatePatient}
+          onOpenPrintRx={onOpenPrintRx}
+          onOpenPrintReceipt={onOpenPrintReceipt}
+        />
+      )}
+
+      {mainTab === 'schedule' && (
+        <AppointmentsTab
+          staffList={staffList}
+          patients={deptPatients}
+          appointments={appointments}
+          visits={visits}
+          restrictedDoctorCode={staff.code}
+          onBookAppointment={onBookAppointment}
+          onCheckInAppointment={onCheckInAppointment}
+          onCancelAppointment={onCancelAppointment}
+        />
+      )}
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="Doctor mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-4 gap-1"
+      >
+        {(
+          [
+            { id: 'queue', label: 'Queue', icon: ClipboardList },
+            { id: 'consult', label: 'Consult', icon: Stethoscope },
+            { id: 'patients', label: 'Records', icon: Users },
+            { id: 'schedule', label: 'Schedule', icon: Calendar },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active =
+            (item.id === 'queue' && mainTab === 'opd' && mobileOpdPane === 'queue') ||
+            (item.id === 'consult' && mainTab === 'opd' && mobileOpdPane === 'consult') ||
+            (item.id === 'patients' && mainTab === 'patients') ||
+            (item.id === 'schedule' && mainTab === 'schedule');
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => goToPage(item.id)}
+              className={`min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+                active ? 'bg-slate-900 text-white' : 'text-slate-600'
+              }`}
+            >
+              <Icon className="w-4 h-4" aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Patient History & Receipts Quick Modal */}
+      {showHistoryModal && selectedVisit && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Patient Clinical History and Receipts"
+        >
+          <div className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-sheet-up">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {selectedVisit.patient.fullName} · {isDental ? 'Dental' : 'Skin'} Records & Receipts
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {patientHistoryVisits.length} {isDental ? 'Dental' : 'Skin'} visits ·{' '}
+                  {patientHistoryInvoices.length} receipts
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close history modal"
+                onClick={() => setShowHistoryModal(false)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto space-y-3 text-xs">
+              {patientHistoryVisits.map((hv) => {
+                const inv = patientHistoryInvoices.find((i) => i.visitId === hv.id);
+                return (
+                  <div key={hv.id} className="border border-slate-200 rounded-xl p-3.5 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-slate-900">
+                      <span className="font-mono-tabular">
+                        {hv.visitDate} · {formatToken(hv.department, hv.tokenNumber)} ·{' '}
+                        {getDoctorShortName(hv.doctorCode)}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenPrintRx({ ...hv, patient: selectedVisit.patient })
+                          }
+                          className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Printer className="w-3 h-3" aria-hidden="true" />
+                          Rx
+                        </button>
+                        {inv && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenPrintReceipt({ ...hv, patient: selectedVisit.patient }, inv)
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Receipt className="w-3 h-3" aria-hidden="true" />
+                            Receipt
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {hv.diagnosis.length > 0 && (
+                      <div>
+                        <strong>Diagnosis:</strong> {hv.diagnosis.join(', ')}
+                      </div>
+                    )}
+                    {(hv.clinicalFindings?.odontogramSummary?.length ?? 0) > 0 && (
+                      <div className="text-indigo-900 bg-indigo-50/70 rounded-lg p-2">
+                        {hv.clinicalFindings.odontogramSummary?.join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cross-Department Referral Modal */}
+      {showReferModal && selectedVisit && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cross-Department Referral"
+        >
+          <form
+            onSubmit={(e) => void handleRefer(e)}
+            className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 space-y-4 animate-modal-pop text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">
+                Refer {selectedVisit.patient.fullName}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close referral modal"
+                onClick={() => setShowReferModal(false)}
+                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div>
+              <label htmlFor="ref-doc" className="block font-medium text-slate-700 mb-1">
+                Specialist Doctor
+              </label>
+              <select
+                id="ref-doc"
+                value={referTargetDoc}
+                onChange={(e) => setReferTargetDoc(e.target.value)}
+                className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl bg-white"
+              >
+                {otherDeptDoctors.map((d) => (
+                  <option key={d.code} value={d.code}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="ref-reason" className="block font-medium text-slate-700 mb-1">
+                Clinical Reason
+              </label>
+              <input
+                id="ref-reason"
+                type="text"
+                value={referReason}
+                onChange={(e) => setReferReason(e.target.value)}
+                placeholder="e.g. Oral mucosal ulcer evaluation"
+                className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={referring}
+              className="w-full min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer"
+            >
+              {referring ? 'Referring...' : 'Send Cross-Department Token'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* AI Patient Care Sheet Modal (Neon AI Gateway) */}
+      {careSheetModal.open && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="AI Patient Aftercare Sheet"
+        >
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-5 space-y-4 animate-modal-pop text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900 inline-flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-teal-700" aria-hidden="true" />
+                Patient Aftercare Sheet
+              </h3>
+              <button
+                type="button"
+                aria-label="Close AI Care Sheet"
+                onClick={() => setCareSheetModal({ open: false, loading: false })}
+                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            {careSheetModal.loading ? (
+              <p className="text-slate-600 py-4">Drafting tailored patient instructions...</p>
+            ) : careSheetModal.ok && careSheetModal.careSheet ? (
+              <div className="space-y-3">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 whitespace-pre-wrap leading-relaxed text-slate-800">
+                  {careSheetModal.careSheet}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdvice(careSheetModal.careSheet ?? '');
+                    setCareSheetModal({ open: false, loading: false });
+                  }}
+                  className="w-full min-h-[42px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold cursor-pointer"
+                >
+                  Copy Into Prescription Advice
+                </button>
+              </div>
+            ) : (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2 text-amber-900">
+                <p className="font-semibold">Neon AI Gateway Status</p>
+                <p>{careSheetModal.error || 'AI Gateway credits required to enable models.'}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

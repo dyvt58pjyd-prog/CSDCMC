@@ -1,0 +1,6 @@
+{
+  "name": "Chaudhari Skin & Dental Care ERP",
+  "description": "Multispeciality Skin and Dental Clinic ERP for Chaudhari Skin and Dental Care Clinic, Khamgaon with role-based PIN dashboards, low-typing clinical workflows, billing, and real-time sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

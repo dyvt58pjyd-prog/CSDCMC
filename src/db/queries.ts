@@ -1,0 +1,779 @@
+import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { db } from './index.ts';
+import {
+  appointments,
+  clinicAlerts,
+  clinicalTemplates,
+  invoices,
+  patients,
+  staffProfiles,
+  users,
+  visits,
+  type ClinicalFindingsPayload,
+  type PrescriptionItem,
+  type ProcedureItem,
+} from './schema.ts';
+import {
+  calculateInvoiceTotals,
+  computeFollowUpDate,
+  findDuplicatePatientMatches,
+  getTodayYmd,
+} from '../utils/clinicLogic.ts';
+
+function wrapDbError(context: string, error: unknown): Error {
+  console.error(`${context}:`, error);
+  return new Error('Database operation failed. Please try again.', { cause: error });
+}
+
+export async function getOrCreateUser(uid: string, email: string, displayName: string) {
+  try {
+    const result = await db
+      .insert(users)
+      .values({ uid, email, displayName })
+      .onConflictDoUpdate({
+        target: users.uid,
+        set: { email, displayName },
+      })
+      .returning();
+    return result[0];
+  } catch (error) {
+    throw wrapDbError('getOrCreateUser', error);
+  }
+}
+
+export async function listPublicStaffProfiles() {
+  try {
+    return await db
+      .select({
+        id: staffProfiles.id,
+        code: staffProfiles.code,
+        name: staffProfiles.name,
+        credentials: staffProfiles.credentials,
+        department: staffProfiles.department,
+        role: staffProfiles.role,
+        defaultFee: staffProfiles.defaultFee,
+        isActive: staffProfiles.isActive,
+      })
+      .from(staffProfiles)
+      .orderBy(asc(staffProfiles.id));
+  } catch (error) {
+    throw wrapDbError('listPublicStaffProfiles', error);
+  }
+}
+
+export async function getStaffProfileByCode(code: string) {
+  try {
+    const rows = await db
+      .select()
+      .from(staffProfiles)
+      .where(eq(staffProfiles.code, code))
+      .limit(1);
+    return rows[0] ?? null;
+  } catch (error) {
+    throw wrapDbError('getStaffProfileByCode', error);
+  }
+}
+
+export async function updateStaffProfile(
+  code: string,
+  updates: {
+    pinHash?: string;
+    defaultFee?: number;
+    isActive?: boolean;
+    name?: string;
+    credentials?: string;
+  },
+) {
+  try {
+    const rows = await db
+      .update(staffProfiles)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(staffProfiles.code, code))
+      .returning({
+        id: staffProfiles.id,
+        code: staffProfiles.code,
+        name: staffProfiles.name,
+        credentials: staffProfiles.credentials,
+        department: staffProfiles.department,
+        role: staffProfiles.role,
+        defaultFee: staffProfiles.defaultFee,
+        isActive: staffProfiles.isActive,
+      });
+    return rows[0] ?? null;
+  } catch (error) {
+    throw wrapDbError('updateStaffProfile', error);
+  }
+}
+
+export async function listPatients(search?: string, department?: 'skin' | 'dental') {
+  try {
+    const term = search?.trim();
+    const deptFilter = department
+      ? or(
+          sql`exists (select 1 from ${visits} where ${visits.patientId} = ${patients.id} and ${visits.department} = ${department})`,
+          sql`exists (select 1 from ${appointments} where ${appointments.patientId} = ${patients.id} and ${appointments.department} = ${department})`,
+        )
+      : undefined;
+
+    if (term) {
+      const pattern = `%${term}%`;
+      const searchCond = or(
+        ilike(patients.fullName, pattern),
+        ilike(patients.phone, pattern),
+        ilike(patients.uhid, pattern),
+        ilike(patients.city, pattern),
+        ilike(patients.address, pattern),
+      );
+      return await db
+        .select()
+        .from(patients)
+        .where(deptFilter ? and(deptFilter, searchCond) : searchCond)
+        .orderBy(desc(patients.id))
+        .limit(80);
+    }
+
+    if (deptFilter) {
+      return await db
+        .select()
+        .from(patients)
+        .where(deptFilter)
+        .orderBy(desc(patients.id))
+        .limit(120);
+    }
+
+    return await db.select().from(patients).orderBy(desc(patients.id)).limit(120);
+  } catch (error) {
+    throw wrapDbError('listPatients', error);
+  }
+}
+
+export async function createPatient(input: {
+  fullName: string;
+  age: number;
+  gender: string;
+  phone: string;
+  address?: string;
+  city?: string;
+  allergies?: string;
+  bloodGroup?: string;
+  medicalHistory?: string;
+}) {
+  try {
+    const cleanPhone = input.phone.trim();
+    const digitsOnly = cleanPhone.replace(/\D/g, '');
+    const tail = digitsOnly.length >= 6 ? digitsOnly.slice(-10) : cleanPhone;
+    const candidates = tail
+      ? await db
+          .select()
+          .from(patients)
+          .where(ilike(patients.phone, `%${tail.slice(-6)}%`))
+          .limit(30)
+      : [];
+
+    const { exactMatch } = findDuplicatePatientMatches(candidates, cleanPhone, input.fullName);
+    if (exactMatch) {
+      const enriched = await db
+        .update(patients)
+        .set({
+          ...(input.address?.trim() && !exactMatch.address
+            ? { address: input.address.trim() }
+            : {}),
+          ...(input.allergies?.trim() && !exactMatch.allergies
+            ? { allergies: input.allergies.trim() }
+            : {}),
+          ...(input.medicalHistory?.trim() && !exactMatch.medicalHistory
+            ? { medicalHistory: input.medicalHistory.trim() }
+            : {}),
+        })
+        .where(eq(patients.id, exactMatch.id))
+        .returning();
+      return { patient: enriched[0] ?? exactMatch, reusedExisting: true };
+    }
+
+    const countRes = await db
+      .select({ maxId: sql<number>`coalesce(max(${patients.id}), 0)` })
+      .from(patients);
+    const nextNum = Number(countRes[0]?.maxId ?? 0) + 101;
+    const year = new Date().getFullYear();
+    const uhid = `CSD-${year}-${String(nextNum).padStart(4, '0')}`;
+
+    const rows = await db
+      .insert(patients)
+      .values({
+        uhid,
+        fullName: input.fullName.trim(),
+        age: Math.max(0, Math.min(120, Math.round(input.age))),
+        gender: input.gender,
+        phone: cleanPhone,
+        address: (input.address ?? '').trim(),
+        city: (input.city ?? 'Khamgaon').trim() || 'Khamgaon',
+        allergies: (input.allergies ?? '').trim(),
+        bloodGroup: (input.bloodGroup ?? '').trim(),
+        medicalHistory: (input.medicalHistory ?? '').trim(),
+      })
+      .returning();
+    return { patient: rows[0], reusedExisting: false };
+  } catch (error) {
+    throw wrapDbError('createPatient', error);
+  }
+}
+
+export async function updatePatient(
+  id: number,
+  updates: {
+    phone?: string;
+    address?: string;
+    city?: string;
+    allergies?: string;
+    bloodGroup?: string;
+    medicalHistory?: string;
+  },
+) {
+  try {
+    const rows = await db
+      .update(patients)
+      .set({
+        ...(updates.phone !== undefined ? { phone: updates.phone.trim() } : {}),
+        ...(updates.address !== undefined ? { address: updates.address.trim() } : {}),
+        ...(updates.city !== undefined ? { city: updates.city.trim() || 'Khamgaon' } : {}),
+        ...(updates.allergies !== undefined ? { allergies: updates.allergies.trim() } : {}),
+        ...(updates.bloodGroup !== undefined ? { bloodGroup: updates.bloodGroup.trim() } : {}),
+        ...(updates.medicalHistory !== undefined
+          ? { medicalHistory: updates.medicalHistory.trim() }
+          : {}),
+      })
+      .where(eq(patients.id, id))
+      .returning();
+    return rows[0] ?? null;
+  } catch (error) {
+    throw wrapDbError('updatePatient', error);
+  }
+}
+
+export async function listVisits(date?: string) {
+  try {
+    const targetDate = date || getTodayYmd();
+    const rows = await db
+      .select({
+        visit: visits,
+        patient: patients,
+      })
+      .from(visits)
+      .innerJoin(patients, eq(visits.patientId, patients.id))
+      .where(eq(visits.visitDate, targetDate))
+      .orderBy(asc(visits.tokenNumber), asc(visits.id));
+    return rows.map((r) => ({ ...r.visit, patient: r.patient }));
+  } catch (error) {
+    throw wrapDbError('listVisits', error);
+  }
+}
+
+export async function getPatientFullRecord(
+  patientId: number,
+  department?: 'skin' | 'dental',
+) {
+  try {
+    const visitWhere = department
+      ? and(eq(visits.patientId, patientId), eq(visits.department, department))
+      : eq(visits.patientId, patientId);
+    const invoiceWhere = department
+      ? and(eq(invoices.patientId, patientId), eq(invoices.department, department))
+      : eq(invoices.patientId, patientId);
+
+    const [visitRows, invoiceRows] = await Promise.all([
+      db
+        .select()
+        .from(visits)
+        .where(visitWhere)
+        .orderBy(desc(visits.visitDate), desc(visits.id))
+        .limit(40),
+      db
+        .select({
+          invoice: invoices,
+          patient: patients,
+          visit: visits,
+        })
+        .from(invoices)
+        .innerJoin(patients, eq(invoices.patientId, patients.id))
+        .innerJoin(visits, eq(invoices.visitId, visits.id))
+        .where(invoiceWhere)
+        .orderBy(desc(invoices.id))
+        .limit(40),
+    ]);
+
+    return {
+      visits: visitRows,
+      invoices: invoiceRows.map((r) => ({
+        ...r.invoice,
+        patient: r.patient,
+        visit: r.visit,
+      })),
+    };
+  } catch (error) {
+    throw wrapDbError('getPatientFullRecord', error);
+  }
+}
+
+export async function getVisitById(visitId: number) {
+  try {
+    const rows = await db
+      .select({
+        visit: visits,
+        patient: patients,
+      })
+      .from(visits)
+      .innerJoin(patients, eq(visits.patientId, patients.id))
+      .where(eq(visits.id, visitId))
+      .limit(1);
+    const first = rows[0];
+    if (!first) return null;
+    return { ...first.visit, patient: first.patient };
+  } catch (error) {
+    throw wrapDbError('getVisitById', error);
+  }
+}
+
+export async function createVisitCheckIn(input: {
+  patientId: number;
+  department: 'skin' | 'dental';
+  doctorCode: string;
+  visitType: string;
+  chiefComplaints?: string[];
+  consultationFee: number;
+  notes?: string;
+}) {
+  try {
+    const today = getTodayYmd();
+    const maxTokenRes = await db
+      .select({ maxTok: sql<number>`coalesce(max(${visits.tokenNumber}), 0)` })
+      .from(visits)
+      .where(and(eq(visits.visitDate, today), eq(visits.department, input.department)));
+
+    const nextToken = Number(maxTokenRes[0]?.maxTok ?? 0) + 1;
+
+    const inserted = await db
+      .insert(visits)
+      .values({
+        tokenNumber: nextToken,
+        visitDate: today,
+        patientId: input.patientId,
+        department: input.department,
+        doctorCode: input.doctorCode,
+        visitType: input.visitType || 'New',
+        status: 'waiting',
+        chiefComplaints: input.chiefComplaints ?? [],
+        clinicalFindings: {},
+        diagnosis: [],
+        procedures: [],
+        prescriptions: [],
+        consultationFee: Math.max(0, Math.round(input.consultationFee)),
+        notes: (input.notes ?? '').trim(),
+      })
+      .returning();
+
+    return await getVisitById(inserted[0].id);
+  } catch (error) {
+    throw wrapDbError('createVisitCheckIn', error);
+  }
+}
+
+export async function updateVisitConsultation(
+  visitId: number,
+  updates: {
+    status?: string;
+    doctorCode?: string;
+    chiefComplaints?: string[];
+    clinicalFindings?: ClinicalFindingsPayload;
+    diagnosis?: string[];
+    procedures?: ProcedureItem[];
+    prescriptions?: PrescriptionItem[];
+    advice?: string;
+    followUpDays?: number | null;
+    consultationFee?: number;
+    notes?: string;
+  },
+) {
+  try {
+    const existing = await getVisitById(visitId);
+    if (!existing) return null;
+
+    const followUpDays =
+      updates.followUpDays === undefined ? existing.followUpDays : updates.followUpDays;
+    const followUpDate =
+      followUpDays && followUpDays > 0
+        ? computeFollowUpDate(existing.visitDate, followUpDays)
+        : '';
+
+    const completedAt =
+      updates.status === 'billing_pending' || updates.status === 'completed'
+        ? existing.completedAt ?? new Date()
+        : existing.completedAt;
+
+    await db
+      .update(visits)
+      .set({
+        ...(updates.status !== undefined ? { status: updates.status } : {}),
+        ...(updates.doctorCode !== undefined ? { doctorCode: updates.doctorCode } : {}),
+        ...(updates.chiefComplaints !== undefined
+          ? { chiefComplaints: updates.chiefComplaints }
+          : {}),
+        ...(updates.clinicalFindings !== undefined
+          ? { clinicalFindings: updates.clinicalFindings }
+          : {}),
+        ...(updates.diagnosis !== undefined ? { diagnosis: updates.diagnosis } : {}),
+        ...(updates.procedures !== undefined ? { procedures: updates.procedures } : {}),
+        ...(updates.prescriptions !== undefined
+          ? { prescriptions: updates.prescriptions }
+          : {}),
+        ...(updates.advice !== undefined ? { advice: updates.advice } : {}),
+        ...(updates.consultationFee !== undefined
+          ? { consultationFee: Math.max(0, Math.round(updates.consultationFee)) }
+          : {}),
+        ...(updates.notes !== undefined ? { notes: updates.notes } : {}),
+        followUpDays,
+        followUpDate,
+        completedAt,
+      })
+      .where(eq(visits.id, visitId));
+
+    return await getVisitById(visitId);
+  } catch (error) {
+    throw wrapDbError('updateVisitConsultation', error);
+  }
+}
+
+export async function listAppointments() {
+  try {
+    const rows = await db
+      .select({
+        appointment: appointments,
+        patient: patients,
+      })
+      .from(appointments)
+      .innerJoin(patients, eq(appointments.patientId, patients.id))
+      .orderBy(asc(appointments.appointmentDate), asc(appointments.id))
+      .limit(100);
+    return rows.map((r) => ({ ...r.appointment, patient: r.patient }));
+  } catch (error) {
+    throw wrapDbError('listAppointments', error);
+  }
+}
+
+export async function createAppointment(input: {
+  patientId: number;
+  department: 'skin' | 'dental';
+  doctorCode: string;
+  appointmentDate: string;
+  timeSlot: string;
+  reason?: string;
+}) {
+  try {
+    const inserted = await db
+      .insert(appointments)
+      .values({
+        patientId: input.patientId,
+        department: input.department,
+        doctorCode: input.doctorCode,
+        appointmentDate: input.appointmentDate,
+        timeSlot: input.timeSlot,
+        reason: (input.reason ?? '').trim(),
+        status: 'scheduled',
+      })
+      .returning();
+
+    const rows = await db
+      .select({
+        appointment: appointments,
+        patient: patients,
+      })
+      .from(appointments)
+      .innerJoin(patients, eq(appointments.patientId, patients.id))
+      .where(eq(appointments.id, inserted[0].id))
+      .limit(1);
+
+    const first = rows[0];
+    return first ? { ...first.appointment, patient: first.patient } : null;
+  } catch (error) {
+    throw wrapDbError('createAppointment', error);
+  }
+}
+
+export async function updateAppointmentStatus(
+  appointmentId: number,
+  status: 'scheduled' | 'checked_in' | 'cancelled',
+) {
+  try {
+    const updated = await db
+      .update(appointments)
+      .set({ status })
+      .where(eq(appointments.id, appointmentId))
+      .returning();
+    if (!updated[0]) return null;
+
+    const rows = await db
+      .select({
+        appointment: appointments,
+        patient: patients,
+      })
+      .from(appointments)
+      .innerJoin(patients, eq(appointments.patientId, patients.id))
+      .where(eq(appointments.id, appointmentId))
+      .limit(1);
+    const first = rows[0];
+    return first ? { ...first.appointment, patient: first.patient } : null;
+  } catch (error) {
+    throw wrapDbError('updateAppointmentStatus', error);
+  }
+}
+
+export async function upsertInvoiceForVisit(visitId: number) {
+  try {
+    const visit = await getVisitById(visitId);
+    if (!visit) return null;
+
+    const totals = calculateInvoiceTotals(visit.consultationFee, visit.procedures, 0);
+    const existingRows = await db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.visitId, visitId))
+      .limit(1);
+
+    if (existingRows[0]) {
+      const prev = existingRows[0];
+      const newTotal = Math.max(0, totals.subtotal - prev.discount);
+      const newStatus =
+        prev.paidAmount >= newTotal && newTotal > 0
+          ? 'paid'
+          : prev.paidAmount > 0
+            ? 'partial'
+            : 'unpaid';
+
+      const updated = await db
+        .update(invoices)
+        .set({
+          doctorCode: visit.doctorCode,
+          items: totals.items,
+          subtotal: totals.subtotal,
+          total: newTotal,
+          status: newStatus,
+        })
+        .where(eq(invoices.id, prev.id))
+        .returning();
+      return { ...updated[0], patient: visit.patient, visit };
+    }
+
+    const countRes = await db
+      .select({ maxId: sql<number>`coalesce(max(${invoices.id}), 0)` })
+      .from(invoices);
+    const seq = Number(countRes[0]?.maxId ?? 0) + 1;
+    const invNum = `INV-${visit.visitDate.replace(/-/g, '')}-${String(seq).padStart(3, '0')}`;
+
+    const inserted = await db
+      .insert(invoices)
+      .values({
+        invoiceNumber: invNum,
+        visitId: visit.id,
+        patientId: visit.patientId,
+        department: visit.department,
+        doctorCode: visit.doctorCode,
+        items: totals.items,
+        subtotal: totals.subtotal,
+        discount: 0,
+        total: totals.total,
+        paidAmount: 0,
+        paymentMode: 'Pending',
+        status: 'unpaid',
+      })
+      .returning();
+
+    return { ...inserted[0], patient: visit.patient, visit };
+  } catch (error) {
+    throw wrapDbError('upsertInvoiceForVisit', error);
+  }
+}
+
+export async function listInvoices() {
+  try {
+    const rows = await db
+      .select({
+        invoice: invoices,
+        patient: patients,
+        visit: visits,
+      })
+      .from(invoices)
+      .innerJoin(patients, eq(invoices.patientId, patients.id))
+      .innerJoin(visits, eq(invoices.visitId, visits.id))
+      .orderBy(desc(invoices.id))
+      .limit(120);
+
+    return rows.map((r) => ({ ...r.invoice, patient: r.patient, visit: r.visit }));
+  } catch (error) {
+    throw wrapDbError('listInvoices', error);
+  }
+}
+
+export async function settleInvoicePayment(
+  invoiceId: number,
+  input: { discount: number; paidAmount: number; paymentMode: string },
+) {
+  try {
+    const existingRows = await db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.id, invoiceId))
+      .limit(1);
+    const existing = existingRows[0];
+    if (!existing) return null;
+
+    const cleanDiscount = Math.min(
+      existing.subtotal,
+      Math.max(0, Math.round(input.discount || 0)),
+    );
+    const total = Math.max(0, existing.subtotal - cleanDiscount);
+    const cleanPaid = Math.min(total, Math.max(0, Math.round(input.paidAmount)));
+    const status = cleanPaid >= total ? 'paid' : cleanPaid > 0 ? 'partial' : 'unpaid';
+
+    await db
+      .update(invoices)
+      .set({
+        discount: cleanDiscount,
+        total,
+        paidAmount: cleanPaid,
+        paymentMode: input.paymentMode,
+        status,
+        paidAt: status === 'paid' ? new Date() : existing.paidAt,
+      })
+      .where(eq(invoices.id, invoiceId));
+
+    if (status === 'paid') {
+      await db
+        .update(visits)
+        .set({ status: 'completed', completedAt: new Date() })
+        .where(eq(visits.id, existing.visitId));
+    }
+
+    const fullRows = await db
+      .select({
+        invoice: invoices,
+        patient: patients,
+        visit: visits,
+      })
+      .from(invoices)
+      .innerJoin(patients, eq(invoices.patientId, patients.id))
+      .innerJoin(visits, eq(invoices.visitId, visits.id))
+      .where(eq(invoices.id, invoiceId))
+      .limit(1);
+
+    const row = fullRows[0];
+    return row ? { ...row.invoice, patient: row.patient, visit: row.visit } : null;
+  } catch (error) {
+    throw wrapDbError('settleInvoicePayment', error);
+  }
+}
+
+export async function listClinicalTemplates() {
+  try {
+    return await db
+      .select()
+      .from(clinicalTemplates)
+      .orderBy(
+        asc(clinicalTemplates.department),
+        asc(clinicalTemplates.category),
+        asc(clinicalTemplates.sortOrder),
+        asc(clinicalTemplates.id),
+      );
+  } catch (error) {
+    throw wrapDbError('listClinicalTemplates', error);
+  }
+}
+
+export async function createClinicalTemplate(input: {
+  department: 'skin' | 'dental';
+  category: 'complaint' | 'diagnosis' | 'procedure' | 'rx_bundle';
+  title: string;
+  payload?: Record<string, unknown>;
+  defaultFee?: number;
+}) {
+  try {
+    const rows = await db
+      .insert(clinicalTemplates)
+      .values({
+        department: input.department,
+        category: input.category,
+        title: input.title.trim(),
+        payload: input.payload ?? {},
+        defaultFee: Math.max(0, Math.round(input.defaultFee ?? 0)),
+        sortOrder: 99,
+      })
+      .returning();
+    return rows[0];
+  } catch (error) {
+    throw wrapDbError('createClinicalTemplate', error);
+  }
+}
+
+export async function deleteClinicalTemplate(id: number) {
+  try {
+    await db.delete(clinicalTemplates).where(eq(clinicalTemplates.id, id));
+    return { deletedId: id };
+  } catch (error) {
+    throw wrapDbError('deleteClinicalTemplate', error);
+  }
+}
+
+export async function listClinicAlerts() {
+  try {
+    return await db
+      .select()
+      .from(clinicAlerts)
+      .orderBy(desc(clinicAlerts.id))
+      .limit(25);
+  } catch (error) {
+    throw wrapDbError('listClinicAlerts', error);
+  }
+}
+
+export async function createClinicAlert(input: {
+  senderCode: string;
+  senderName: string;
+  targetRole: string;
+  targetCode?: string;
+  alertType?: 'call' | 'command' | 'urgent';
+  message: string;
+}) {
+  try {
+    const rows = await db
+      .insert(clinicAlerts)
+      .values({
+        senderCode: input.senderCode,
+        senderName: input.senderName,
+        targetRole: input.targetRole || 'reception',
+        targetCode: input.targetCode || '',
+        alertType: input.alertType || 'call',
+        message: input.message.trim(),
+        status: 'active',
+        acknowledgedBy: '',
+      })
+      .returning();
+    return rows[0];
+  } catch (error) {
+    throw wrapDbError('createClinicAlert', error);
+  }
+}
+
+export async function acknowledgeClinicAlert(id: number, acknowledgedBy: string) {
+  try {
+    const rows = await db
+      .update(clinicAlerts)
+      .set({
+        status: 'acknowledged',
+        acknowledgedBy,
+        acknowledgedAt: new Date(),
+      })
+      .where(eq(clinicAlerts.id, id))
+      .returning();
+    return rows[0] ?? null;
+  } catch (error) {
+    throw wrapDbError('acknowledgeClinicAlert', error);
+  }
+}

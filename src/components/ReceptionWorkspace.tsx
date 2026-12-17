@@ -1,0 +1,1157 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  BellRing,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  CreditCard,
+  IndianRupee,
+  Printer,
+  Search,
+  Send,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import type {
+  AppointmentRecord,
+  ClinicalTemplate,
+  Department,
+  InvoiceRecord,
+  PatientRecord,
+  StaffProfile,
+  VisitRecord,
+} from '../types/clinic.ts';
+import {
+  findDuplicatePatientMatches,
+  formatInr,
+  formatToken,
+  getDoctorShortName,
+  getStatusLabel,
+  toggleStringItem,
+} from '../utils/clinicLogic.ts';
+import type { ReceptionPage } from '../utils/clinicRoutes.ts';
+import { AppointmentsTab } from './AppointmentsTab.tsx';
+import { PatientDirectoryTab } from './PatientDirectoryTab.tsx';
+
+interface ReceptionWorkspaceProps {
+  staffList: StaffProfile[];
+  patients: PatientRecord[];
+  visits: VisitRecord[];
+  invoices: InvoiceRecord[];
+  appointments: AppointmentRecord[];
+  templates: ClinicalTemplate[];
+  activePage?: ReceptionPage;
+  onNavigatePage?: (page: ReceptionPage) => void;
+  onCreatePatient: (payload: {
+    fullName: string;
+    age: number;
+    gender: string;
+    phone: string;
+    address: string;
+    city: string;
+    allergies: string;
+    medicalHistory: string;
+  }) => Promise<{ patient: PatientRecord; reusedExisting?: boolean }>;
+  onUpdatePatient: (
+    id: number,
+    payload: {
+      phone?: string;
+      address?: string;
+      city?: string;
+      allergies?: string;
+      medicalHistory?: string;
+    },
+  ) => Promise<PatientRecord>;
+  onFetchPatientHistory: (patientId: number) => Promise<{
+    visits: Omit<VisitRecord, 'patient'>[];
+    invoices: InvoiceRecord[];
+  }>;
+  onCheckIn: (payload: {
+    patientId: number;
+    department: Department;
+    doctorCode: string;
+    visitType: string;
+    chiefComplaints: string[];
+    notes: string;
+  }) => Promise<VisitRecord>;
+  onSettleInvoice: (
+    invoiceId: number,
+    payload: { discount: number; paidAmount: number; paymentMode: string },
+  ) => Promise<InvoiceRecord>;
+  onBookAppointment: (payload: {
+    patientId: number;
+    department: Department;
+    doctorCode: string;
+    appointmentDate: string;
+    timeSlot: string;
+    reason?: string;
+  }) => Promise<void>;
+  onCheckInAppointment: (appointmentId: number) => Promise<void>;
+  onCancelAppointment: (appointmentId: number) => Promise<void>;
+  onSendAlert: (payload: {
+    targetRole: string;
+    targetCode?: string;
+    alertType: 'call' | 'command' | 'urgent';
+    message: string;
+  }) => Promise<void>;
+  onOpenPrintRx: (visit: VisitRecord) => void;
+  onOpenPrintReceipt: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+}
+
+export function ReceptionWorkspace({
+  staffList,
+  patients,
+  visits,
+  invoices,
+  appointments,
+  templates,
+  activePage,
+  onNavigatePage,
+  onCreatePatient,
+  onUpdatePatient,
+  onFetchPatientHistory,
+  onCheckIn,
+  onSettleInvoice,
+  onBookAppointment,
+  onCheckInAppointment,
+  onCancelAppointment,
+  onSendAlert,
+  onOpenPrintRx,
+  onOpenPrintReceipt,
+}: ReceptionWorkspaceProps) {
+  const doctors = useMemo(
+    () => staffList.filter((s) => s.role === 'doctor' && s.isActive),
+    [staffList],
+  );
+
+  const [activeTab, setActiveTab] = useState<'desk' | 'billing' | 'appointments' | 'patients'>(
+    () => activePage ?? 'desk',
+  );
+
+  useEffect(() => {
+    if (activePage) {
+      setActiveTab(activePage);
+    }
+  }, [activePage]);
+
+  const selectTab = useCallback(
+    (tab: ReceptionPage) => {
+      setActiveTab(tab);
+      onNavigatePage?.(tab);
+    },
+    [onNavigatePage],
+  );
+  const [patientSearch, setPatientSearch] = useState('');
+  const [selectedPatient, setSelectedPatient] = useState<PatientRecord | null>(patients[0] ?? null);
+  const [department, setDepartment] = useState<Department>('skin');
+  const [doctorCode, setDoctorCode] = useState<string>('dr_rajanikant');
+  const [visitType, setVisitType] = useState<'New' | 'Follow-up' | 'Procedure'>('New');
+  const [selectedComplaints, setSelectedComplaints] = useState<string[]>([]);
+  const [checkInNotes, setCheckInNotes] = useState('');
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [checkInSuccess, setCheckInSuccess] = useState('');
+
+  // Reception -> Doctors Intercom state
+  const [intercomTarget, setIntercomTarget] = useState<string>('all');
+  const [intercomMsg, setIntercomMsg] = useState('');
+  const [sendingAlert, setSendingAlert] = useState(false);
+
+  // New Patient Registration Modal
+  const [showNewPatient, setShowNewPatient] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [age, setAge] = useState('28');
+  const [gender, setGender] = useState<'Female' | 'Male' | 'Other'>('Female');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [city, setCity] = useState('Khamgaon');
+  const [allergies, setAllergies] = useState('');
+  const [medicalHistory, setMedicalHistory] = useState('');
+  const [savingPatient, setSavingPatient] = useState(false);
+  const [patientError, setPatientError] = useState('');
+
+  // Billing Modal
+  const [activeInvoice, setActiveInvoice] = useState<InvoiceRecord | null>(null);
+  const [discountInput, setDiscountInput] = useState('0');
+  const [paymentMode, setPaymentMode] = useState<'UPI' | 'Cash' | 'Card'>('UPI');
+  const [settling, setSettling] = useState(false);
+
+  const filteredPatients = useMemo(() => {
+    const q = patientSearch.trim().toLowerCase();
+    if (!q) return patients.slice(0, 12);
+    return patients
+      .filter(
+        (p) =>
+          p.fullName.toLowerCase().includes(q) ||
+          p.phone.toLowerCase().includes(q) ||
+          p.uhid.toLowerCase().includes(q) ||
+          (p.city || '').toLowerCase().includes(q) ||
+          (p.address || '').toLowerCase().includes(q),
+      )
+      .slice(0, 15);
+  }, [patients, patientSearch]);
+
+  const deptDoctors = doctors.filter((d) => d.department === department);
+  const deptComplaints = templates.filter(
+    (t) => t.department === department && t.category === 'complaint',
+  );
+
+  const switchDepartment = (nextDept: Department) => {
+    setDepartment(nextDept);
+    setSelectedComplaints([]);
+    const firstDoc = doctors.find((d) => d.department === nextDept);
+    if (firstDoc) setDoctorCode(firstDoc.code);
+  };
+
+  const handleQuickIntercom = async (
+    targetRole: string,
+    targetCode: string,
+    message: string,
+    alertType: 'call' | 'command' | 'urgent' = 'call',
+  ) => {
+    if (!message.trim() || sendingAlert) return;
+    setSendingAlert(true);
+    try {
+      await onSendAlert({ targetRole, targetCode, alertType, message: message.trim() });
+      setIntercomMsg('');
+    } finally {
+      setSendingAlert(false);
+    }
+  };
+
+  const duplicateMatches = useMemo(
+    () => findDuplicatePatientMatches(patients, phone, fullName),
+    [patients, phone, fullName],
+  );
+
+  const selectExistingFromModal = (existing: PatientRecord) => {
+    setSelectedPatient(existing);
+    setPatientSearch(existing.fullName);
+    setShowNewPatient(false);
+    setFullName('');
+    setPhone('');
+    setAddress('');
+    setCity('Khamgaon');
+    setAllergies('');
+    setMedicalHistory('');
+    selectTab('desk');
+    setCheckInSuccess(
+      `Existing patient ${existing.fullName} (${existing.uhid}) selected — choose Skin or Dental below and issue token.`,
+    );
+  };
+
+  const handleCreatePatient = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fullName.trim() || !phone.trim()) {
+      setPatientError('Full name and mobile number are required.');
+      return;
+    }
+    setSavingPatient(true);
+    setPatientError('');
+    try {
+      const result = await onCreatePatient({
+        fullName: fullName.trim(),
+        age: Number(age) || 25,
+        gender,
+        phone: phone.trim(),
+        address: address.trim(),
+        city: city.trim() || 'Khamgaon',
+        allergies: allergies.trim(),
+        medicalHistory: medicalHistory.trim(),
+      });
+      setSelectedPatient(result.patient);
+      setShowNewPatient(false);
+      setFullName('');
+      setPhone('');
+      setAddress('');
+      setCity('Khamgaon');
+      setAllergies('');
+      setMedicalHistory('');
+      if (result.reusedExisting) {
+        selectTab('desk');
+        setCheckInSuccess(
+          `Existing UHID ${result.patient.uhid} matched for ${result.patient.fullName} (no duplicate created). Choose Skin or Dental and issue token.`,
+        );
+      }
+    } catch (err) {
+      setPatientError(err instanceof Error ? err.message : 'Unable to register patient');
+    } finally {
+      setSavingPatient(false);
+    }
+  };
+
+  const handleIssueToken = async () => {
+    if (!selectedPatient || !doctorCode || checkingIn) return;
+    setCheckingIn(true);
+    setCheckInSuccess('');
+    try {
+      const created = await onCheckIn({
+        patientId: selectedPatient.id,
+        department,
+        doctorCode,
+        visitType,
+        chiefComplaints: selectedComplaints,
+        notes: checkInNotes.trim(),
+      });
+      setSelectedComplaints([]);
+      setCheckInNotes('');
+      setCheckInSuccess(
+        `Token ${formatToken(created.department, created.tokenNumber)} assigned for ${created.patient.fullName}.`,
+      );
+    } finally {
+      setCheckingIn(false);
+    }
+  };
+
+  const pendingInvoices = invoices.filter((inv) => inv.status !== 'paid');
+  const paidInvoices = invoices.filter((inv) => inv.status === 'paid');
+  const todayCollected = paidInvoices.reduce((acc, inv) => acc + inv.paidAmount, 0);
+
+  const openSettleModal = (inv: InvoiceRecord) => {
+    setActiveInvoice(inv);
+    setDiscountInput(String(inv.discount || 0));
+    setPaymentMode(inv.paymentMode === 'Cash' || inv.paymentMode === 'Card' ? inv.paymentMode : 'UPI');
+  };
+
+  const handleSettle = async () => {
+    if (!activeInvoice || settling) return;
+    setSettling(true);
+    try {
+      const discount = Math.max(0, Math.round(Number(discountInput) || 0));
+      const finalTotal = Math.max(0, activeInvoice.subtotal - discount);
+      const updated = await onSettleInvoice(activeInvoice.id, {
+        discount,
+        paidAmount: finalTotal,
+        paymentMode,
+      });
+      setActiveInvoice(null);
+      onOpenPrintReceipt({ ...updated.visit, patient: updated.patient }, updated);
+    } finally {
+      setSettling(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5 pb-24 lg:pb-6 animate-panel-enter">
+      {/* Desktop Top Navigation + Billing KPIs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="hidden lg:flex items-center gap-1 bg-white border border-slate-200 rounded-xl p-1">
+          {(
+            [
+              { id: 'desk', label: 'OPD Check-In & Live Queue' },
+              { id: 'billing', label: `Billing Counter (${pendingInvoices.length})` },
+              { id: 'appointments', label: 'Appointments' },
+              { id: 'patients', label: `Patients & Receipts (${patients.length})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => selectTab(tab.id)}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                activeTab === tab.id
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 text-xs w-full lg:w-auto justify-between lg:justify-end">
+          <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2 flex items-center gap-2">
+            <IndianRupee className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+            <span className="text-slate-500">Collected:</span>
+            <span className="font-mono-tabular font-bold text-slate-900">{formatInr(todayCollected)}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowNewPatient(true)}
+            className="tap-chip min-h-[42px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+            New Patient
+          </button>
+        </div>
+      </div>
+
+      {/* Reception -> Cabin Intercom Strip */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+            <BellRing className="w-4 h-4 text-teal-700" aria-hidden="true" />
+            <span>Live Cabin Intercom</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {doctors.map((doc) => (
+              <button
+                key={doc.code}
+                type="button"
+                disabled={sendingAlert}
+                onClick={() =>
+                  void handleQuickIntercom(
+                    'doctor',
+                    doc.code,
+                    `Reception Desk calling ${getDoctorShortName(doc.code)} — urgent query at counter`,
+                    'call',
+                  )
+                }
+                className="tap-chip min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-800 cursor-pointer"
+              >
+                Call {getDoctorShortName(doc.code).replace('Dr. ', 'Dr ')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleQuickIntercom(
+              intercomTarget === 'all' ? 'all' : 'doctor',
+              intercomTarget === 'all' ? '' : intercomTarget,
+              intercomMsg,
+              'command',
+            );
+          }}
+          className="flex flex-col sm:flex-row gap-2"
+        >
+          <select
+            aria-label="Select intercom target"
+            value={intercomTarget}
+            onChange={(e) => setIntercomTarget(e.target.value)}
+            className="min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl sm:w-52"
+          >
+            <option value="all">All Cabins</option>
+            {doctors.map((d) => (
+              <option key={d.code} value={d.code}>
+                {getDoctorShortName(d.code)}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={intercomMsg}
+            onChange={(e) => setIntercomMsg(e.target.value)}
+            placeholder="Send instant message with sound alert to doctor cabin..."
+            aria-label="Reception intercom message"
+            className="flex-1 min-h-[40px] px-3 py-1.5 text-xs border border-slate-200 rounded-xl"
+          />
+          <button
+            type="submit"
+            disabled={!intercomMsg.trim() || sendingAlert}
+            className="tap-chip min-h-[40px] px-4 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" aria-hidden="true" />
+            Send Alert
+          </button>
+        </form>
+      </section>
+
+      {activeTab === 'desk' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Check-In Form */}
+          <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">1-Tap OPD Check-In</h2>
+              <span className="text-xs text-slate-500">Skin & Dental</span>
+            </div>
+
+            {checkInSuccess && (
+              <div className="px-3.5 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-800 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{checkInSuccess}</span>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label htmlFor="reception-search" className="text-xs font-semibold text-slate-700">
+                  Select Patient (Name, Mobile, or City)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowNewPatient(true)}
+                  className="text-xs font-semibold text-teal-700 hover:underline cursor-pointer"
+                >
+                  + Register New
+                </button>
+              </div>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                <input
+                  id="reception-search"
+                  type="search"
+                  value={patientSearch}
+                  onChange={(e) => setPatientSearch(e.target.value)}
+                  placeholder="Search patient name, mobile, UHID, or city..."
+                  className="w-full min-h-[44px] pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+
+              <div className="max-h-44 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                {filteredPatients.map((p) => {
+                  const active = selectedPatient?.id === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSelectedPatient(p)}
+                      className={`w-full text-left px-3 py-2.5 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${
+                        active ? 'bg-slate-900 text-white' : 'hover:bg-slate-50 text-slate-800'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{p.fullName}</div>
+                        <div className={`truncate ${active ? 'text-slate-300' : 'text-slate-500'}`}>
+                          {p.uhid} · {p.age}y/{p.gender} · {[p.address, p.city].filter(Boolean).join(', ')}
+                        </div>
+                      </div>
+                      <span className={`font-mono-tabular shrink-0 ${active ? 'text-teal-200' : 'text-slate-600'}`}>
+                        {p.phone}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-slate-700 block">Clinic Section</span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => switchDepartment('skin')}
+                  className={`tap-chip min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    department === 'skin'
+                      ? 'bg-teal-700 border-teal-700 text-white'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  Skin Section
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchDepartment('dental')}
+                  className={`tap-chip min-h-[44px] py-2.5 px-3 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    department === 'dental'
+                      ? 'bg-indigo-700 border-indigo-700 text-white'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  Dental Section
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-slate-700 block">Assign Doctor</span>
+              <div className="space-y-1.5">
+                {deptDoctors.map((doc) => {
+                  const chosen = doctorCode === doc.code;
+                  return (
+                    <button
+                      key={doc.code}
+                      type="button"
+                      onClick={() => setDoctorCode(doc.code)}
+                      className={`tap-chip w-full min-h-[48px] text-left px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs cursor-pointer ${
+                        chosen
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-semibold">{doc.name}</div>
+                        <div className={chosen ? 'text-slate-300' : 'text-slate-500'}>
+                          {doc.credentials}
+                        </div>
+                      </div>
+                      <span className="font-mono-tabular font-bold">{formatInr(doc.defaultFee)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-slate-700 block">Visit Type</span>
+              <div className="grid grid-cols-3 gap-2">
+                {(['New', 'Follow-up', 'Procedure'] as const).map((vt) => (
+                  <button
+                    key={vt}
+                    type="button"
+                    onClick={() => setVisitType(vt)}
+                    className={`tap-chip min-h-[40px] py-2 px-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+                      visitType === vt
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {vt}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-slate-700 block">Quick Reason Tags</span>
+              <div className="flex flex-wrap gap-1.5">
+                {deptComplaints.map((c) => {
+                  const picked = selectedComplaints.includes(c.title);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedComplaints((prev) => toggleStringItem(prev, c.title))
+                      }
+                      className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
+                        picked
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {c.title}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <input
+              type="text"
+              value={checkInNotes}
+              onChange={(e) => setCheckInNotes(e.target.value)}
+              placeholder="Optional reception note (e.g. Urgent pain)"
+              aria-label="Reception note"
+              className="w-full min-h-[44px] px-3 py-2 text-xs border border-slate-200 rounded-xl"
+            />
+
+            <button
+              type="button"
+              disabled={!selectedPatient || checkingIn}
+              onClick={() => void handleIssueToken()}
+              className="tap-chip w-full min-h-[48px] py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-semibold cursor-pointer"
+            >
+              {checkingIn
+                ? 'Issuing Token...'
+                : selectedPatient
+                  ? `Issue Token for ${selectedPatient.fullName}`
+                  : 'Select Patient Above'}
+            </button>
+          </section>
+
+          {/* Live Today Queue Board */}
+          <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Today&apos;s Live OPD Queue</h2>
+                <p className="text-xs text-slate-500">
+                  Real-time sync with Skin & Dental cabins
+                </p>
+              </div>
+              <span className="font-mono-tabular text-xs font-semibold text-slate-700">
+                {visits.length} visits
+              </span>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {visits.length === 0 ? (
+                <p className="p-8 text-center text-xs text-slate-500">
+                  No patients checked in yet today.
+                </p>
+              ) : (
+                visits.map((v) => {
+                  const inv = invoices.find((i) => i.visitId === v.id);
+                  return (
+                    <div
+                      key={v.id}
+                      className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/70"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`font-mono-tabular text-xs font-bold px-2.5 py-1 rounded-lg border shrink-0 ${
+                            v.department === 'skin'
+                              ? 'bg-teal-50 text-teal-800 border-teal-200'
+                              : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                          }`}
+                        >
+                          {formatToken(v.department, v.tokenNumber)}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-slate-900 truncate">
+                            {v.patient.fullName}
+                          </div>
+                          <div className="text-xs text-slate-500 truncate">
+                            {getDoctorShortName(v.doctorCode)} · {v.patient.phone} · {v.patient.city}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs font-semibold text-slate-700">
+                          {getStatusLabel(v.status)}
+                        </span>
+                        {v.status === 'billing_pending' && inv && (
+                          <button
+                            type="button"
+                            onClick={() => openSettleModal(inv)}
+                            className="tap-chip min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Collect {formatInr(inv.total)}
+                          </button>
+                        )}
+                        {(v.status === 'billing_pending' || v.status === 'completed') && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenPrintRx(v)}
+                            className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                            Rx
+                          </button>
+                        )}
+                        {inv && inv.status === 'paid' && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenPrintReceipt(v, inv)}
+                            className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                            Receipt
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'billing' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+          <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200">
+              <h2 className="text-base font-bold text-slate-900">
+                Pending Payment ({pendingInvoices.length})
+              </h2>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {pendingInvoices.length === 0 ? (
+                <p className="p-6 text-center text-xs text-slate-500">All invoices settled.</p>
+              ) : (
+                pendingInvoices.map((inv) => (
+                  <div key={inv.id} className="p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-mono-tabular text-slate-500">
+                        {inv.invoiceNumber}
+                      </div>
+                      <div className="text-sm font-bold text-slate-900">{inv.patient.fullName}</div>
+                      <div className="text-xs text-slate-600">
+                        {getDoctorShortName(inv.doctorCode)} · {inv.items.length} line items
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openSettleModal(inv)}
+                      className="tap-chip min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Collect {formatInr(inv.total)}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200">
+              <h2 className="text-base font-bold text-slate-900">
+                Paid Receipts ({paidInvoices.length})
+              </h2>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {paidInvoices.length === 0 ? (
+                <p className="p-6 text-center text-xs text-slate-500">No paid receipts yet.</p>
+              ) : (
+                paidInvoices.map((inv) => (
+                  <div key={inv.id} className="p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-mono-tabular text-slate-500">
+                        {inv.invoiceNumber} · {inv.paymentMode}
+                      </div>
+                      <div className="text-sm font-bold text-slate-900">{inv.patient.fullName}</div>
+                      <div className="text-xs font-mono-tabular text-emerald-700 font-semibold">
+                        Paid {formatInr(inv.paidAmount)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPrintReceipt({ ...inv.visit, patient: inv.patient }, inv)}
+                      className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                      Print Receipt
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'appointments' && (
+        <AppointmentsTab
+          staffList={staffList}
+          patients={patients}
+          appointments={appointments}
+          visits={visits}
+          onBookAppointment={onBookAppointment}
+          onCheckInAppointment={onCheckInAppointment}
+          onCancelAppointment={onCancelAppointment}
+        />
+      )}
+
+      {activeTab === 'patients' && (
+        <PatientDirectoryTab
+          patients={patients}
+          visits={visits}
+          appointments={appointments}
+          onFetchPatientHistory={onFetchPatientHistory}
+          onUpdatePatient={onUpdatePatient}
+          onOpenPrintRx={onOpenPrintRx}
+          onOpenPrintReceipt={onOpenPrintReceipt}
+        />
+      )}
+
+      {/* Mobile Sticky Bottom Navigation */}
+      <nav
+        aria-label="Reception mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-5 gap-1"
+      >
+        {(
+          [
+            { id: 'desk', label: 'Queue', icon: ClipboardList },
+            { id: 'new_pt', label: 'Register', icon: UserPlus },
+            { id: 'billing', label: 'Bills', icon: CreditCard },
+            { id: 'appointments', label: 'Appts', icon: Calendar },
+            { id: 'patients', label: 'Records', icon: Users },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (item.id === 'new_pt') {
+                  setShowNewPatient(true);
+                } else {
+                  selectTab(item.id);
+                }
+              }}
+              className={`min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+                active ? 'bg-slate-900 text-white' : 'text-slate-600'
+              }`}
+            >
+              <Icon className="w-4 h-4" aria-hidden="true" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Register New Patient Modal (Name, Age, Address, City, Mobile Number) */}
+      {showNewPatient && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Register New Patient"
+        >
+          <form
+            onSubmit={(e) => void handleCreatePatient(e)}
+            className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-lg w-full p-5 sm:p-6 space-y-4 animate-sheet-up max-h-[90vh] overflow-y-auto"
+          >
+            <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto sm:hidden" />
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Register New Patient</h3>
+              <button
+                type="button"
+                aria-label="Close register patient dialog"
+                onClick={() => setShowNewPatient(false)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {patientError && (
+              <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                {patientError}
+              </p>
+            )}
+
+            {duplicateMatches.phoneMatches.length > 0 && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2 text-xs">
+                <div className="font-bold text-amber-950">
+                  {duplicateMatches.exactMatch
+                    ? 'Patient already registered — use existing UHID (no need to re-register)'
+                    : 'Existing patient(s) on this mobile number — select if returning for Skin / Dental'}
+                </div>
+                <div className="space-y-1.5">
+                  {duplicateMatches.phoneMatches.map((match) => (
+                    <div
+                      key={match.id}
+                      className="flex items-center justify-between gap-2 bg-white border border-amber-200 rounded-lg px-2.5 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 truncate">
+                          {match.fullName} ({match.uhid})
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono-tabular">
+                          {match.age}y/{match.gender} · {match.phone} · {match.city}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => selectExistingFromModal(match)}
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                      >
+                        Use Existing Profile
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="sm:col-span-2">
+                <label htmlFor="np-name" className="block font-medium text-slate-700 mb-1">
+                  Patient Full Name *
+                </label>
+                <input
+                  id="np-name"
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="e.g. Pranav Deshmukh"
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="np-age" className="block font-medium text-slate-700 mb-1">
+                  Age *
+                </label>
+                <input
+                  id="np-age"
+                  type="number"
+                  min={0}
+                  max={120}
+                  required
+                  value={age}
+                  onChange={(e) => setAge(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="np-gender" className="block font-medium text-slate-700 mb-1">
+                  Gender
+                </label>
+                <select
+                  id="np-gender"
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value as 'Female' | 'Male' | 'Other')}
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                >
+                  <option value="Female">Female</option>
+                  <option value="Male">Male</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="np-phone" className="block font-medium text-slate-700 mb-1">
+                  Mobile Number *
+                </label>
+                <input
+                  id="np-phone"
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="10-digit mobile"
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="np-city" className="block font-medium text-slate-700 mb-1">
+                  City / Town *
+                </label>
+                <input
+                  id="np-city"
+                  type="text"
+                  required
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  placeholder="Khamgaon"
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="np-address" className="block font-medium text-slate-700 mb-1">
+                  Address / Area
+                </label>
+                <input
+                  id="np-address"
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="e.g. Sutala Budruk / Janata Nagar"
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="np-allergy" className="block font-medium text-slate-700 mb-1">
+                  Known Allergies
+                </label>
+                <input
+                  id="np-allergy"
+                  type="text"
+                  value={allergies}
+                  onChange={(e) => setAllergies(e.target.value)}
+                  placeholder="Penicillin, Sulfa, etc."
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="np-history" className="block font-medium text-slate-700 mb-1">
+                  Medical History
+                </label>
+                <input
+                  id="np-history"
+                  type="text"
+                  value={medicalHistory}
+                  onChange={(e) => setMedicalHistory(e.target.value)}
+                  placeholder="Diabetes, BP, Thyroid"
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingPatient}
+              className="tap-chip w-full min-h-[48px] py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+            >
+              {savingPatient ? 'Saving Patient...' : 'Register Patient & Select'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Collect Payment Modal */}
+      {activeInvoice && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Collect Clinic Payment"
+        >
+          <div className="bg-white border border-slate-200 rounded-t-3xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 animate-sheet-up">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Collect Payment</h3>
+                <p className="text-xs text-slate-500">
+                  {activeInvoice.patient.fullName} · {activeInvoice.invoiceNumber}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close collect payment modal"
+                onClick={() => setActiveInvoice(null)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5 text-xs">
+              {activeInvoice.items.map((it, i) => (
+                <div key={i} className="flex justify-between">
+                  <span className="text-slate-700">{it.label}</span>
+                  <span className="font-mono-tabular font-semibold">{formatInr(it.amount)}</span>
+                </div>
+              ))}
+              <div className="pt-2 border-t border-slate-200 flex justify-between font-bold text-slate-900">
+                <span>Subtotal</span>
+                <span className="font-mono-tabular">{formatInr(activeInvoice.subtotal)}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label htmlFor="inv-discount" className="block font-medium text-slate-700 mb-1">
+                  Discount (INR)
+                </label>
+                <input
+                  id="inv-discount"
+                  type="number"
+                  min={0}
+                  max={activeInvoice.subtotal}
+                  value={discountInput}
+                  onChange={(e) => setDiscountInput(e.target.value)}
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                />
+              </div>
+              <div>
+                <span className="block font-medium text-slate-700 mb-1">Payment Mode</span>
+                <div className="grid grid-cols-3 gap-1">
+                  {(['UPI', 'Cash', 'Card'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setPaymentMode(m)}
+                      className={`min-h-[44px] rounded-xl text-xs font-semibold border cursor-pointer ${
+                        paymentMode === m
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={settling}
+              onClick={() => void handleSettle()}
+              className="tap-chip w-full min-h-[48px] py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+            >
+              {settling
+                ? 'Settling...'
+                : `Confirm ${formatInr(Math.max(0, activeInvoice.subtotal - (Number(discountInput) || 0)))} (${paymentMode}) & Print Receipt`}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
