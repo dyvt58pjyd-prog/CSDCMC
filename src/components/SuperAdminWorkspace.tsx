@@ -260,8 +260,8 @@ export function SuperAdminWorkspace({
       {activeTab === 'overview' && (
         <div className="space-y-5">
           {/* KPI Grid */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white border border-slate-200 rounded-2xl p-5">
+          <section className="stagger-children grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="card-hover bg-white border border-slate-200 rounded-2xl p-5">
               <div className="text-xs font-medium text-slate-500">Total Collected Revenue</div>
               <div className="text-2xl font-extrabold font-mono-tabular text-slate-900 mt-1">
                 {formatInr(metrics.totalRevenue)}
@@ -271,7 +271,7 @@ export function SuperAdminWorkspace({
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-5">
+            <div className="card-hover bg-white border border-slate-200 rounded-2xl p-5">
               <div className="text-xs font-medium text-slate-500">Today&apos;s Patient Visits</div>
               <div className="text-2xl font-extrabold font-mono-tabular text-slate-900 mt-1">
                 {visits.length}
@@ -281,7 +281,7 @@ export function SuperAdminWorkspace({
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-5">
+            <div className="card-hover bg-white border border-slate-200 rounded-2xl p-5">
               <div className="text-xs font-medium text-slate-500">Pending Collections</div>
               <div className="text-2xl font-extrabold font-mono-tabular text-amber-700 mt-1">
                 {formatInr(metrics.pendingTotal)}
@@ -289,7 +289,7 @@ export function SuperAdminWorkspace({
               <div className="text-xs text-slate-600 mt-1">Across unpaid clinic invoices</div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl p-5">
+            <div className="card-hover bg-white border border-slate-200 rounded-2xl p-5">
               <div className="text-xs font-medium text-slate-500">Registered Patients</div>
               <div className="text-2xl font-extrabold font-mono-tabular text-slate-900 mt-1">
                 {patients.length}
@@ -328,8 +328,8 @@ export function SuperAdminWorkspace({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+            <div className="stagger-children grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                              <div className="card-hover p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                 <div className="font-semibold text-slate-700 flex items-center gap-1.5">
                   <Database className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
                   Postgres
@@ -339,7 +339,7 @@ export function SuperAdminWorkspace({
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                              <div className="card-hover p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                 <div className="font-semibold text-slate-700 flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
                   Neon Auth
@@ -349,7 +349,7 @@ export function SuperAdminWorkspace({
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                              <div className="card-hover p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                 <div className="font-semibold text-slate-700 flex items-center gap-1.5">
                   <Activity className="w-3.5 h-3.5 text-indigo-700" aria-hidden="true" />
                   Neon Realtime
@@ -359,7 +359,7 @@ export function SuperAdminWorkspace({
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                              <div className="card-hover p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                 <div className="font-semibold text-slate-700">Serverless Functions</div>
                 <div className="font-mono-tabular font-bold text-slate-900">
                   {neonHealth?.functions?.status === 'live'
@@ -368,7 +368,7 @@ export function SuperAdminWorkspace({
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                              <div className="card-hover p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                 <div className="font-semibold text-slate-700">AI Gateway</div>
                 <div className="font-mono-tabular font-bold text-slate-900">
                   {neonHealth?.aiGateway?.status === 'ready'

@@ -450,7 +450,7 @@ export function ReceptionWorkspace({
       </section>
 
       {activeTab === 'desk' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="stagger-children grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Check-In Form */}
           <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between">
@@ -733,7 +733,7 @@ export function ReceptionWorkspace({
       )}
 
       {activeTab === 'billing' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+        <div className="stagger-children grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
           <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
             <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200">
               <h2 className="text-base font-bold text-slate-900">
@@ -870,7 +870,7 @@ export function ReceptionWorkspace({
       {/* Register New Patient Modal (Name, Age, Address, City, Mobile Number) */}
       {showNewPatient && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          className="animate-backdrop-in fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Register New Patient"
@@ -1067,7 +1067,7 @@ export function ReceptionWorkspace({
       {/* Collect Payment Modal */}
       {activeInvoice && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          className="animate-backdrop-in fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Collect Clinic Payment"

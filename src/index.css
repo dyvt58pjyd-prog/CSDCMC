@@ -72,16 +72,23 @@ body {
 @keyframes clinicFadeSlideUp {
   0% {
     opacity: 0;
+    transform: translateY(10px) scale(0.995);
+    filter: blur(3px);
   }
   100% {
     opacity: 1;
+    transform: none;
+    filter: blur(0);
   }
 }
 
 @keyframes clinicScalePop {
   0% {
     opacity: 0;
-    transform: scale(0.96);
+    transform: translateY(10px) scale(0.94);
+  }
+  60% {
+    opacity: 1;
   }
   100% {
     opacity: 1;
@@ -92,7 +99,7 @@ body {
 @keyframes clinicSheetUp {
   0% {
     opacity: 0;
-    transform: translateY(16px);
+    transform: translateY(28px) scale(0.985);
   }
   100% {
     opacity: 1;
@@ -108,21 +115,83 @@ body {
   80% { transform: translateX(4px); }
 }
 
+@keyframes clinicBackdropIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes clinicLivePulse {
+  0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5); }
+  70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+@keyframes clinicUrgentPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+  50% { box-shadow: 0 0 0 5px rgba(220, 38, 38, 0.12); }
+}
+
+@keyframes clinicFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes clinicShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes clinicSpin {
+  to { transform: rotate(360deg); }
+}
+
 .animate-panel-enter {
-  animation: clinicFadeSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: clinicFadeSlideUp 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-modal-pop {
-  animation: clinicScalePop 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: clinicScalePop 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-sheet-up {
-  animation: clinicSheetUp 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: clinicSheetUp 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-pin-shake {
   animation: clinicShake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
+
+.animate-backdrop-in {
+  animation: clinicBackdropIn 200ms ease-out both;
+}
+
+.animate-alert-urgent {
+  animation: clinicUrgentPulse 1.8s ease-in-out infinite;
+}
+
+.animate-live-dot {
+  animation: clinicLivePulse 1.8s ease-out infinite;
+}
+
+.animate-float {
+  animation: clinicFloat 4s ease-in-out infinite;
+}
+
+.animate-spin-clinic {
+  animation: clinicSpin 900ms linear infinite;
+}
+
+/* Staggered reveal for grids and lists */
+.stagger-children > * {
+  animation: clinicFadeSlideUp 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.stagger-children > *:nth-child(2) { animation-delay: 45ms; }
+.stagger-children > *:nth-child(3) { animation-delay: 90ms; }
+.stagger-children > *:nth-child(4) { animation-delay: 135ms; }
+.stagger-children > *:nth-child(5) { animation-delay: 180ms; }
+.stagger-children > *:nth-child(6) { animation-delay: 225ms; }
+.stagger-children > *:nth-child(7) { animation-delay: 270ms; }
+.stagger-children > *:nth-child(8) { animation-delay: 315ms; }
 
 .tap-chip {
   transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -134,6 +203,52 @@ body {
 
 .tap-chip:active {
   transform: scale(0.97);
+}
+
+.card-hover {
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px -12px rgba(15, 23, 42, 0.18);
+}
+
+button:not(:disabled),
+a {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
+}
+
+button:not(:disabled):active {
+  transform: scale(0.975);
+}
+
+input,
+select,
+textarea {
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: #0f766e;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16);
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, rgba(148, 163, 184, 0.12) 25%, rgba(148, 163, 184, 0.28) 37%, rgba(148, 163, 184, 0.12) 63%);
+  background-size: 200% 100%;
+  animation: clinicShimmer 1.4s ease-in-out infinite;
 }
 
 /* Clean, full-width responsive framing for React-Advanced-Odontogram */
@@ -293,9 +408,20 @@ body {
   .animate-modal-pop,
   .animate-sheet-up,
   .animate-pin-shake,
-  .tap-chip {
+  .animate-backdrop-in,
+  .animate-alert-urgent,
+  .animate-live-dot,
+  .animate-float,
+  .animate-spin-clinic,
+  .stagger-children > *,
+  .skeleton-shimmer,
+  .tap-chip,
+  .card-hover {
     animation: none !important;
     transition: none !important;
+  }
+  button:not(:disabled):active {
+    transform: none !important;
   }
 }
 

@@ -601,7 +601,7 @@ export function DoctorWorkspace({
       )}
 
       {mainTab === 'opd' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="stagger-children grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Queue Pane */}
           <aside
             className={`lg:col-span-4 bg-white border border-slate-200 rounded-2xl overflow-hidden ${
@@ -1279,7 +1279,7 @@ export function DoctorWorkspace({
       {/* Patient History & Receipts Quick Modal */}
       {showHistoryModal && selectedVisit && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          className="animate-backdrop-in fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Patient Clinical History and Receipts"
@@ -1360,7 +1360,7 @@ export function DoctorWorkspace({
       {/* Cross-Department Referral Modal */}
       {showReferModal && selectedVisit && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="animate-backdrop-in fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Cross-Department Referral"
@@ -1426,7 +1426,7 @@ export function DoctorWorkspace({
       {/* AI Patient Care Sheet Modal (Neon AI Gateway) */}
       {careSheetModal.open && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          className="animate-backdrop-in fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-label="AI Patient Aftercare Sheet"

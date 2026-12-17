@@ -708,8 +708,12 @@ export default function App() {
 
   if (loadingWorkspace && !clinicData) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="bg-white border border-slate-200 rounded-2xl px-6 py-5 text-sm text-slate-700">
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 animate-backdrop-in">
+        <div className="bg-white border border-slate-200 rounded-2xl px-6 py-5 text-sm text-slate-700 inline-flex items-center gap-3 shadow-sm animate-modal-pop">
+          <span
+            className="w-4 h-4 rounded-full border-2 border-slate-200 border-t-teal-700 animate-spin-clinic"
+            aria-hidden="true"
+          />
           Loading {activeStaff.name}&apos;s clinical desk...
         </div>
       </div>
@@ -734,7 +738,9 @@ export default function App() {
       <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center sticky top-0 z-30">
         <div className="max-w-[1440px] w-full mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <ClinicLogo size={32} />
+            <span className="animate-float shrink-0">
+              <ClinicLogo size={32} />
+            </span>
             <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 truncate">
               Chaudhari Skin & Dental Care
             </span>
@@ -743,7 +749,17 @@ export default function App() {
           <div className="hidden md:flex items-center gap-3 text-xs text-slate-600 whitespace-nowrap">
             <span className="font-semibold text-slate-900">{activeStaff.name}</span>
             <span aria-hidden="true">·</span>
-            <span className={syncHealthy ? 'text-emerald-700 font-semibold' : 'text-amber-700'}>
+            <span
+              className={`inline-flex items-center gap-1.5 ${
+                syncHealthy ? 'text-emerald-700 font-semibold' : 'text-amber-700'
+              }`}
+            >
+              <span
+                className={`inline-block w-1.5 h-1.5 rounded-full ${
+                  syncHealthy ? 'bg-emerald-500 animate-live-dot' : 'bg-amber-500'
+                }`}
+                aria-hidden="true"
+              />
               {syncLabel}
             </span>
           </div>
@@ -756,7 +772,7 @@ export default function App() {
                 setSoundMuted((m) => !m);
               }}
               aria-label={soundMuted ? 'Unmute clinic alerts' : 'Mute clinic alerts'}
-              className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center justify-center cursor-pointer"
+              className="tap-chip min-h-[38px] min-w-[38px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center justify-center cursor-pointer"
             >
               {soundMuted ? (
                 <VolumeX className="w-4 h-4 text-slate-400" aria-hidden="true" />
@@ -768,7 +784,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleLockSwitch}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="tap-chip min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               Switch Desk
@@ -788,7 +804,7 @@ export default function App() {
                   key={alert.id}
                   className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
                     isUrgent
-                      ? 'bg-red-50 border-red-300 text-red-950'
+                      ? 'bg-red-50 border-red-300 text-red-950 animate-alert-urgent'
                       : 'bg-amber-50 border-amber-200 text-amber-950'
                   }`}
                 >

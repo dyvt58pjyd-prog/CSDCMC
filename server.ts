@@ -94,9 +94,10 @@ async function startServer() {
     });
   }
 
-  const port = Number(process.env['PORT'] || 3000);
-  httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`Chaudhari Skin & Dental Care ERP listening on http://0.0.0.0:${port}`);
+  const port = Number(process.env['PORT'] || 3000) || 3000;
+  const host = process.env['HOST'] || '127.0.0.1';
+  httpServer.listen(port, host, () => {
+    console.log(`Chaudhari Skin & Dental Care ERP listening on http://${host}:${port}`);
   });
 }
 

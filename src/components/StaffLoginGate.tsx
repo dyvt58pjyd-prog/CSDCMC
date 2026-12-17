@@ -12,7 +12,6 @@ import {
   UserCog,
   Users,
 } from 'lucide-react';
-import clinicHeroImg from '../assets/images/clinic_lounge_hero_1797530315077.jpg';
 import { neonAuthClient } from '../services/neonClient.ts';
 import { unlockClinicAudio } from '../services/clinicAudio.ts';
 import type { StaffProfile } from '../types/clinic.ts';
@@ -84,7 +83,6 @@ export function StaffLoginGate({
   const [error, setError] = useState('');
   const [shake, setShake] = useState(false);
   const [verifying, setVerifying] = useState(false);
-  const [heroImgError, setHeroImgError] = useState(false);
 
   // Collapsible helpers so main canvas remains uncluttered
   const [showDemoPins, setShowDemoPins] = useState(false);
@@ -246,7 +244,9 @@ export function StaffLoginGate({
       <header className="bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 h-14 flex items-center sticky top-0 z-20">
         <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <ClinicLogo size={32} />
+            <span className="animate-float shrink-0">
+              <ClinicLogo size={32} />
+            </span>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 truncate">
                 Chaudhari Skin & Dental Care
@@ -261,7 +261,7 @@ export function StaffLoginGate({
             <button
               type="button"
               onClick={() => setShowDemoPins((v) => !v)}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              className="tap-chip min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" aria-hidden="true" />
               <span className="hidden sm:inline">Demo PINs</span>
@@ -299,19 +299,10 @@ export function StaffLoginGate({
           {/* Left Studio Identity & Architectural Visual Panel */}
           <aside className="lg:col-span-5 flex flex-col gap-4">
             <div className="relative rounded-3xl overflow-hidden border border-slate-200/90 bg-slate-900 shadow-xs flex-1 min-h-[116px] lg:min-h-[340px] flex flex-col justify-end">
-              {!heroImgError ? (
-                <img
-                  src={clinicHeroImg}
-                  alt="Chaudhari Skin and Dental Care reception lounge"
-                  onError={() => setHeroImgError(true)}
-                  className="absolute inset-0 w-full h-full object-cover object-center"
-                />
-              ) : (
-                <div
-                  className="absolute inset-0 bg-gradient-to-br from-teal-900 via-slate-900 to-indigo-950"
-                  aria-hidden="true"
-                />
-              )}
+              <div
+                className="absolute inset-0 bg-gradient-to-br from-teal-900 via-slate-900 to-indigo-950"
+                aria-hidden="true"
+              />
               <div
                 className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-slate-950/10"
                 aria-hidden="true"
@@ -502,7 +493,7 @@ export function StaffLoginGate({
                 </div>
 
                 {/* Staff Roster Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                <div className="stagger-children grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                   {visibleProfiles.map((profile) => {
                     const colors = getDeptBadgeColors(profile.department);
                     return (
@@ -510,7 +501,7 @@ export function StaffLoginGate({
                         key={profile.code}
                         type="button"
                         onClick={() => selectProfile(profile)}
-                        className={`tap-chip w-full min-h-[68px] sm:min-h-[76px] text-left p-3.5 sm:p-4 rounded-2xl border border-slate-200 bg-slate-50/50 ${colors.hover} flex items-center gap-3.5 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700`}
+                        className={`tap-chip card-hover w-full min-h-[68px] sm:min-h-[76px] text-left p-3.5 sm:p-4 rounded-2xl border border-slate-200 bg-slate-50/50 ${colors.hover} flex items-center gap-3.5 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700`}
                       >
                         <div
                           className={`w-12 h-12 rounded-2xl ${colors.avatar} font-display font-bold text-sm flex items-center justify-center shrink-0`}

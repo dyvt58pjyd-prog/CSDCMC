@@ -425,7 +425,7 @@ export function PatientDirectoryTab({
       {/* Unified Patient History + Fee Receipts Modal */}
       {selectedPatient && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          className="animate-backdrop-in fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Patient Clinical History and Receipts"
@@ -726,7 +726,7 @@ export function PatientDirectoryTab({
       {/* Edit Patient Demographics Modal */}
       {editingPatient && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
+          className="animate-backdrop-in fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Edit Patient Details"
