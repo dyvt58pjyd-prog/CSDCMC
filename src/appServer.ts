@@ -638,16 +638,21 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
 
         const targetStatus = body.sendToBilling ? 'billing_pending' : body.status;
 
-        // Only one patient can be in a cabin at a time. When a new patient enters the cabin,
-        // move any other in-consultation patient of the same doctor back to waiting.
-        if (targetStatus === 'in_consultation') {
+        // Only one patient can be at a cabin for a doctor at a time.
+        // Reception sending a patient to cabin resets earlier cabin patients to waiting.
+        // Doctor approval moves any earlier approved patient back to waiting.
+        if (targetStatus === 'in_cabin' || targetStatus === 'in_consultation') {
           const targetDoctorCode = body.doctorCode ?? existing.doctorCode;
           const sameDayVisits = await listVisits(getTodayYmd());
+          const conflictStatuses =
+            targetStatus === 'in_cabin'
+              ? ['in_cabin', 'in_consultation']
+              : ['in_consultation'];
           for (const other of sameDayVisits) {
             if (
               other.id !== visitId &&
               other.doctorCode === targetDoctorCode &&
-              other.status === 'in_consultation'
+              conflictStatuses.includes(other.status)
             ) {
               const movedBack = await updateVisitConsultation(other.id, { status: 'waiting' });
               if (movedBack) {

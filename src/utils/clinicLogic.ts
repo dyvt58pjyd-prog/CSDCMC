@@ -206,6 +206,8 @@ export function getStatusLabel(status: string): string {
   switch (status) {
     case 'waiting':
       return 'Waiting';
+    case 'in_cabin':
+      return 'Sent to Cabin';
     case 'in_consultation':
       return 'In Cabin';
     case 'billing_pending':

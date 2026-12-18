@@ -1051,7 +1051,7 @@ export default function App() {
             onSendToCabin={async (visitId) => {
               const res = await staffFetch(`/api/visits/${visitId}`, {
                 method: 'PATCH',
-                body: JSON.stringify({ status: 'in_consultation' }),
+                body: JSON.stringify({ status: 'in_cabin' }),
               });
               const data = (await res.json()) as { visit?: VisitRecord; error?: string };
               if (!res.ok || !data.visit) {
@@ -1066,7 +1066,7 @@ export default function App() {
                     if (v.id === updated.id) return updated;
                     if (
                       v.doctorCode === updated.doctorCode &&
-                      v.status === 'in_consultation'
+                      (v.status === 'in_consultation' || v.status === 'in_cabin')
                     ) {
                       return { ...v, status: 'waiting' as const };
                     }

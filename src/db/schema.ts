@@ -86,7 +86,7 @@ export const visits = pgTable('visits', {
   department: text('department').notNull(), // 'skin' | 'dental'
   doctorCode: text('doctor_code').notNull(),
   visitType: text('visit_type').notNull().default('New'), // 'New' | 'Follow-up' | 'Procedure' | 'Referral' | 'Scheduled'
-  status: text('status').notNull().default('waiting'), // 'waiting' | 'in_consultation' | 'billing_pending' | 'completed' | 'cancelled' | 'rejected'
+  status: text('status').notNull().default('waiting'), // 'waiting' | 'in_cabin' | 'in_consultation' | 'billing_pending' | 'completed' | 'cancelled' | 'rejected'
   chiefComplaints: jsonb('chief_complaints').$type<string[]>().notNull().default([]),
   clinicalFindings: jsonb('clinical_findings').$type<ClinicalFindingsPayload>().notNull().default({}),
   diagnosis: jsonb('diagnosis').$type<string[]>().notNull().default([]),

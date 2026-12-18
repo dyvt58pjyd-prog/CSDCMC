@@ -271,7 +271,7 @@ export function ReceptionWorkspace({
     try {
       const updated = await onSendToCabin(visit.id);
       setCheckInSuccess(
-        `Token ${formatToken(updated.department, updated.tokenNumber)} (${updated.patient.fullName}) is now in the cabin. TV display is updated.`,
+        `Token ${formatToken(updated.department, updated.tokenNumber)} (${updated.patient.fullName}) is sent to the cabin. The doctor will check the name and approve.`,
       );
     } catch (err) {
       setQueueError(err instanceof Error ? err.message : 'Unable to send patient to cabin');
@@ -638,7 +638,7 @@ export function ReceptionWorkspace({
                             {queueBusyId === v.id ? 'Sending...' : 'Send to Cabin'}
                           </button>
                         )}
-                        {v.status === 'in_consultation' && findNextWaiting(v) && (
+                        {(v.status === 'in_cabin' || v.status === 'in_consultation') && findNextWaiting(v) && (
                           <button
                             type="button"
                             disabled={queueBusyId !== null}
