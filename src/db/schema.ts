@@ -202,3 +202,18 @@ export const clinicAlerts = pgTable('clinic_alerts', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   acknowledgedAt: timestamp('acknowledged_at'),
 });
+
+export const whatsappLogs = pgTable('whatsapp_logs', {
+  id: serial('id').primaryKey(),
+  invoiceId: integer('invoice_id').notNull().default(0),
+  visitId: integer('visit_id').notNull().default(0),
+  patientId: integer('patient_id').notNull().default(0),
+  patientName: text('patient_name').notNull().default(''),
+  phone: text('phone').notNull().default(''),
+  docType: text('doc_type').notNull(), // 'bill' | 'rx'
+  fileName: text('file_name').notNull().default(''),
+  status: text('status').notNull(), // 'sent' | 'failed' | 'not_configured'
+  providerMessageId: text('provider_message_id').notNull().default(''),
+  errorMessage: text('error_message').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

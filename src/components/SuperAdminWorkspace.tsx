@@ -179,6 +179,25 @@ export function SuperAdminWorkspace({
   const [payeeName, setPayeeName] = useState('Chaudhari Skin & Dental Care Clinic');
   const [tvNotice, setTvNotice] = useState('');
   const [tvNoticeMarathi, setTvNoticeMarathi] = useState('');
+  const [whatsappAutoSend, setWhatsappAutoSend] = useState(true);
+  const [whatsappPhoneNumberId, setWhatsappPhoneNumberId] = useState('');
+  const [whatsappCountryCode, setWhatsappCountryCode] = useState('91');
+  const [whatsappAccessToken, setWhatsappAccessToken] = useState('');
+  const [whatsappConfigured, setWhatsappConfigured] = useState(false);
+  const [whatsappSource, setWhatsappSource] = useState<'env' | 'settings' | 'none'>('none');
+  const [whatsappTokenSet, setWhatsappTokenSet] = useState(false);
+  const [whatsappLogs, setWhatsappLogs] = useState<
+    Array<{
+      id: number;
+      patientName: string;
+      phone: string;
+      docType: 'bill' | 'rx';
+      fileName: string;
+      status: 'sent' | 'failed' | 'not_configured';
+      errorMessage: string;
+      createdAt: string;
+    }>
+  >([]);
   const [loadingSettings, setLoadingSettings] = useState(false);
   const [savingUpi, setSavingUpi] = useState(false);
   const [upiFeedback, setUpiFeedback] = useState('');
@@ -230,12 +249,29 @@ export function SuperAdminWorkspace({
       });
       if (res.ok) {
         const data = (await res.json()) as {
-          settings?: { upiId?: string; payeeName?: string; tvNotice?: string; tvNoticeMarathi?: string };
+          settings?: {
+            upiId?: string;
+            payeeName?: string;
+            tvNotice?: string;
+            tvNoticeMarathi?: string;
+            whatsappAutoSend?: boolean;
+            whatsappPhoneNumberId?: string;
+            whatsappCountryCode?: string;
+            whatsappAccessTokenSet?: boolean;
+            whatsappConfigured?: boolean;
+            whatsappSource?: 'env' | 'settings' | 'none';
+          };
         };
         setUpiId(data.settings?.upiId ?? '');
         setPayeeName(data.settings?.payeeName || 'Chaudhari Skin & Dental Care Clinic');
         setTvNotice(data.settings?.tvNotice ?? '');
         setTvNoticeMarathi(data.settings?.tvNoticeMarathi ?? '');
+        setWhatsappAutoSend(data.settings?.whatsappAutoSend !== false);
+        setWhatsappPhoneNumberId(data.settings?.whatsappPhoneNumberId ?? '');
+        setWhatsappCountryCode(data.settings?.whatsappCountryCode || '91');
+        setWhatsappTokenSet(Boolean(data.settings?.whatsappAccessTokenSet));
+        setWhatsappConfigured(Boolean(data.settings?.whatsappConfigured));
+        setWhatsappSource(data.settings?.whatsappSource ?? 'none');
       }
     } finally {
       setLoadingSettings(false);
@@ -278,10 +314,26 @@ export function SuperAdminWorkspace({
     }
   };
 
+  const loadWhatsAppLogs = async () => {
+    if (!staffToken) return;
+    try {
+      const res = await fetch('/api/whatsapp/logs?limit=25', {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { logs?: typeof whatsappLogs };
+        setWhatsappLogs(data.logs ?? []);
+      }
+    } catch {
+      // Ignore silent log fetch failure
+    }
+  };
+
   useEffect(() => {
     void loadSettings();
     void loadBackups();
     void loadAuditLogs();
+    void loadWhatsAppLogs();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staffToken]);
 
@@ -359,10 +411,25 @@ export function SuperAdminWorkspace({
           payeeName: payeeName.trim(),
           tvNotice: tvNotice.trim(),
           tvNoticeMarathi: tvNoticeMarathi.trim(),
+          whatsappAutoSend,
+          whatsappPhoneNumberId: whatsappPhoneNumberId.trim(),
+          whatsappCountryCode: whatsappCountryCode.trim() || '91',
+          ...(whatsappAccessToken.trim() ? { whatsappAccessToken: whatsappAccessToken.trim() } : {}),
         }),
       });
       const data = (await res.json()) as {
-        settings?: { upiId?: string; payeeName?: string; tvNotice?: string; tvNoticeMarathi?: string };
+        settings?: {
+          upiId?: string;
+          payeeName?: string;
+          tvNotice?: string;
+          tvNoticeMarathi?: string;
+          whatsappAutoSend?: boolean;
+          whatsappPhoneNumberId?: string;
+          whatsappCountryCode?: string;
+          whatsappAccessTokenSet?: boolean;
+          whatsappConfigured?: boolean;
+          whatsappSource?: 'env' | 'settings' | 'none';
+        };
         error?: string;
       };
       if (!res.ok) throw new Error(data.error || 'Could not save settings');
@@ -370,8 +437,16 @@ export function SuperAdminWorkspace({
       setPayeeName(data.settings?.payeeName || 'Chaudhari Skin & Dental Care Clinic');
       setTvNotice(data.settings?.tvNotice ?? '');
       setTvNoticeMarathi(data.settings?.tvNoticeMarathi ?? '');
-      setUpiFeedback('Settings saved. UPI QR and TV ticker will use these details.');
+      setWhatsappAutoSend(data.settings?.whatsappAutoSend !== false);
+      setWhatsappPhoneNumberId(data.settings?.whatsappPhoneNumberId ?? '');
+      setWhatsappCountryCode(data.settings?.whatsappCountryCode || '91');
+      setWhatsappTokenSet(Boolean(data.settings?.whatsappAccessTokenSet));
+      setWhatsappConfigured(Boolean(data.settings?.whatsappConfigured));
+      setWhatsappSource(data.settings?.whatsappSource ?? 'none');
+      setWhatsappAccessToken('');
+      setUpiFeedback('Settings saved. UPI QR, TV ticker, and WhatsApp auto-send updated.');
       void loadAuditLogs();
+      void loadWhatsAppLogs();
     } catch (err) {
       setUpiError(err instanceof Error ? err.message : 'Could not save settings');
     } finally {
@@ -600,6 +675,131 @@ export function SuperAdminWorkspace({
                 </div>
               </div>
 
+              {/* WhatsApp Business Cloud API (Auto-send Bill PDF + Prescription PDF) */}
+              <div className="pt-4 mt-2 border-t border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900">
+                      WhatsApp Auto-Send (Bill PDF + Prescription PDF)
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Automatically sends both PDFs in the background when a bill is marked paid.
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                      whatsappConfigured
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                    }`}
+                  >
+                    {whatsappConfigured
+                      ? `Connected (${whatsappSource === 'env' ? 'Env' : 'Settings'})`
+                      : 'Setup Needed'}
+                  </span>
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={whatsappAutoSend}
+                    onChange={(e) => setWhatsappAutoSend(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300"
+                  />
+                  Auto-send Bill PDF &amp; Prescription PDF to patient&apos;s WhatsApp after payment
+                </label>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                  <div>
+                    <label htmlFor="wa-phone-id" className="block font-medium text-slate-700 mb-1">
+                      Phone Number ID (Meta)
+                    </label>
+                    <input
+                      id="wa-phone-id"
+                      type="text"
+                      value={whatsappPhoneNumberId}
+                      onChange={(e) => setWhatsappPhoneNumberId(e.target.value)}
+                      placeholder="e.g. 123456789012345"
+                      className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="wa-token" className="block font-medium text-slate-700 mb-1">
+                      Permanent Access Token {whatsappTokenSet ? '(Saved)' : ''}
+                    </label>
+                    <input
+                      id="wa-token"
+                      type="password"
+                      value={whatsappAccessToken}
+                      onChange={(e) => setWhatsappAccessToken(e.target.value)}
+                      placeholder={whatsappTokenSet ? 'Leave blank to keep saved token' : 'EAAG...'}
+                      className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="wa-cc" className="block font-medium text-slate-700 mb-1">
+                      Default Country Code
+                    </label>
+                    <input
+                      id="wa-cc"
+                      type="text"
+                      value={whatsappCountryCode}
+                      onChange={(e) => setWhatsappCountryCode(e.target.value.replace(/\D/g, ''))}
+                      maxLength={4}
+                      placeholder="91"
+                      className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                    />
+                  </div>
+                </div>
+
+                {whatsappLogs.length > 0 && (
+                  <div className="pt-2">
+                    <div className="text-[11px] font-semibold text-slate-700 mb-1.5">
+                      Recent WhatsApp PDF Deliveries
+                    </div>
+                    <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl">
+                      <table className="w-full text-[11px] border-collapse">
+                        <thead className="bg-slate-50 text-slate-600 sticky top-0">
+                          <tr>
+                            <th className="py-1.5 px-2.5 text-left font-semibold">Patient</th>
+                            <th className="py-1.5 px-2.5 text-left font-semibold">Phone</th>
+                            <th className="py-1.5 px-2.5 text-left font-semibold">PDF</th>
+                            <th className="py-1.5 px-2.5 text-left font-semibold">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {whatsappLogs.map((log) => (
+                            <tr key={log.id} className="border-t border-slate-100">
+                              <td className="py-1.5 px-2.5 font-medium text-slate-800">{log.patientName}</td>
+                              <td className="py-1.5 px-2.5 font-mono-tabular text-slate-600">{log.phone}</td>
+                              <td className="py-1.5 px-2.5 uppercase text-slate-600">{log.docType}</td>
+                              <td className="py-1.5 px-2.5">
+                                <span
+                                  title={log.errorMessage || ''}
+                                  className={`font-semibold ${
+                                    log.status === 'sent'
+                                      ? 'text-emerald-700'
+                                      : log.status === 'not_configured'
+                                        ? 'text-amber-700'
+                                        : 'text-rose-700'
+                                  }`}
+                                >
+                                  {log.status === 'sent'
+                                    ? 'Sent'
+                                    : log.status === 'not_configured'
+                                      ? 'Not configured'
+                                      : 'Failed'}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {upiFeedback && (
                 <div className="px-3 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-800">
                   {upiFeedback}
@@ -617,7 +817,7 @@ export function SuperAdminWorkspace({
                   disabled={savingUpi || loadingSettings}
                   className="tap-chip min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-semibold cursor-pointer"
                 >
-                  {savingUpi ? 'Saving...' : 'Save UPI Settings'}
+                  {savingUpi ? 'Saving...' : 'Save Settings'}
                 </button>
                 {loadingSettings && (
                   <span className="text-xs text-slate-500">Loading saved settings...</span>

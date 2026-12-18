@@ -18,10 +18,12 @@ import {
   createPatient,
   createPatientAttachment,
   createVisitCheckIn,
+  createWhatsAppLog,
   deleteClinicalTemplate,
   deletePatientAttachment,
   getClinicBackupByDate,
   getClinicSettings,
+  getInvoiceById,
   getPatientAttachment,
   getPatientFullRecord,
   getStaffProfileByCode,
@@ -37,6 +39,7 @@ import {
   listPublicStaffProfiles,
   listTodayVisitsForDisplay,
   listVisits,
+  listWhatsAppLogs,
   runClinicBackup,
   saveClinicSettings,
   settleInvoicePayment,
@@ -54,6 +57,14 @@ import {
   putPatientFile,
 } from './services/storage.ts';
 import { canStaffManageVisit, CLINIC_TIME_SLOTS, formatToken, getTodayYmd } from './utils/clinicLogic.ts';
+import {
+  generateInvoicePdf,
+  generatePrescriptionPdf,
+} from './services/pdfGenerator.ts';
+import {
+  resolveWhatsAppConfig,
+  sendBillAndPrescriptionOnWhatsApp,
+} from './services/whatsapp.ts';
 import {
   generatePatientCareSheet,
   getNeonServicesHealth,
@@ -134,6 +145,92 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       });
     } catch {
       // Audit must not break clinic workflows.
+    }
+  };
+
+  const buildSettingsPayload = (settings: Record<string, string>) => {
+    const wa = resolveWhatsAppConfig(settings);
+    return {
+      upiId: settings['upiId'] ?? '',
+      payeeName: settings['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
+      tvNotice: settings['tvNotice'] ?? '',
+      tvNoticeMarathi: settings['tvNoticeMarathi'] ?? '',
+      whatsappAutoSend: wa.autoSend,
+      whatsappPhoneNumberId: settings['whatsappPhoneNumberId'] ?? '',
+      whatsappCountryCode: wa.countryCode,
+      whatsappAccessTokenSet: Boolean(settings['whatsappAccessToken']?.trim()),
+      whatsappConfigured: wa.configured,
+      whatsappSource: wa.source,
+    };
+  };
+
+  const dispatchWhatsAppBundle = async (
+    invoiceRecord: Awaited<ReturnType<typeof getInvoiceById>>,
+    visitRecord: Awaited<ReturnType<typeof getVisitById>>,
+    staff: StaffAuthRequest['staff'] | null | undefined,
+  ) => {
+    if (!invoiceRecord || !visitRecord) return null;
+    try {
+      const [settings, staffList] = await Promise.all([
+        getClinicSettings(),
+        listPublicStaffProfiles(),
+      ]);
+      const doctor = staffList.find((s) => s.code === visitRecord.doctorCode);
+      const outcome = await sendBillAndPrescriptionOnWhatsApp({
+        invoice: invoiceRecord as unknown as Parameters<typeof sendBillAndPrescriptionOnWhatsApp>[0]['invoice'],
+        visit: visitRecord as unknown as Parameters<typeof sendBillAndPrescriptionOnWhatsApp>[0]['visit'],
+        doctor: doctor as unknown as Parameters<typeof sendBillAndPrescriptionOnWhatsApp>[0]['doctor'],
+        settings,
+      });
+
+      const savedLogs = await Promise.all(
+        outcome.results.map((r) =>
+          createWhatsAppLog({
+            invoiceId: invoiceRecord.id,
+            visitId: visitRecord.id,
+            patientId: visitRecord.patient.id,
+            patientName: visitRecord.patient.fullName,
+            phone: r.phone || visitRecord.patient.phone,
+            docType: r.docType,
+            fileName: r.fileName,
+            status: r.status,
+            providerMessageId: r.providerMessageId,
+            errorMessage: r.errorMessage,
+          }),
+        ),
+      );
+      broadcastEvent('whatsapp:updated', { invoiceId: invoiceRecord.id, logs: savedLogs });
+
+      const sentCount = outcome.results.filter((r) => r.status === 'sent').length;
+      const summary =
+        sentCount === 2
+          ? `WhatsApp sent Bill PDF + Rx PDF to ${outcome.phone} for ${visitRecord.patient.fullName} (Invoice ${invoiceRecord.invoiceNumber}).`
+          : !outcome.configured
+            ? `WhatsApp auto-send skipped for ${visitRecord.patient.fullName}: WhatsApp Business Cloud API credentials not configured.`
+            : `WhatsApp delivery partial/failed (${sentCount}/2 sent) to ${outcome.phone} for ${visitRecord.patient.fullName}: ${outcome.results
+                .filter((r) => r.status !== 'sent')
+                .map((r) => `${r.docType}: ${r.errorMessage}`)
+                .join('; ')}`;
+
+      await logAudit(staff, 'whatsapp', 'invoice', invoiceRecord.id, summary);
+
+      return {
+        configured: outcome.configured,
+        phone: outcome.phone,
+        sentCount,
+        totalCount: outcome.results.length,
+        results: outcome.results,
+      };
+    } catch (error) {
+      console.error('dispatchWhatsAppBundle:', error);
+      return {
+        configured: false,
+        phone: visitRecord.patient.phone,
+        sentCount: 0,
+        totalCount: 2,
+        results: [],
+        error: error instanceof Error ? error.message : 'WhatsApp dispatch failed',
+      };
     }
   };
 
@@ -995,13 +1092,141 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           updatedInvoice.id,
           `Invoice ${updatedInvoice.invoiceNumber} (${updatedInvoice.patient.fullName}): ₹${updatedInvoice.paidAmount} paid by ${updatedInvoice.paymentMode}, discount ₹${updatedInvoice.discount}, total ₹${updatedInvoice.total}, status ${updatedInvoice.status}.`,
         );
-        res.json({ invoice: updatedInvoice, visit: updatedVisit });
+
+        let whatsapp: Awaited<ReturnType<typeof dispatchWhatsAppBundle>> = null;
+        if (updatedInvoice.status === 'paid' && updatedVisit) {
+          const settings = await getClinicSettings();
+          const waConfig = resolveWhatsAppConfig(settings);
+          if (waConfig.autoSend) {
+            whatsapp = await dispatchWhatsAppBundle(updatedInvoice, updatedVisit, req.staff);
+          }
+        }
+
+        res.json({ invoice: updatedInvoice, visit: updatedVisit, whatsapp });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to settle payment';
         res.status(500).json({ error: message });
       }
     },
   );
+
+  // Server-generated Bill PDF download
+  app.get(
+    '/api/invoices/:id/bill.pdf',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const invoiceId = Number(req.params['id']);
+        if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
+          res.status(400).json({ error: 'Invalid invoice ID' });
+          return;
+        }
+        const inv = await getInvoiceById(invoiceId);
+        if (!inv) {
+          res.status(404).json({ error: 'Invoice not found' });
+          return;
+        }
+        const visit = await getVisitById(inv.visitId);
+        if (!visit) {
+          res.status(404).json({ error: 'Visit not found' });
+          return;
+        }
+        const staffList = await listPublicStaffProfiles();
+        const doctor = staffList.find((s) => s.code === visit.doctorCode);
+        const pdf = await generateInvoicePdf(
+          inv as unknown as Parameters<typeof generateInvoicePdf>[0],
+          visit as unknown as Parameters<typeof generateInvoicePdf>[1],
+          doctor as unknown as Parameters<typeof generateInvoicePdf>[2],
+        );
+        const safeInv = inv.invoiceNumber.replace(/[^a-zA-Z0-9_-]/g, '-');
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="Bill-${safeInv}.pdf"`);
+        res.send(pdf);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to generate bill PDF';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  // Server-generated Prescription PDF download
+  app.get(
+    '/api/visits/:id/prescription.pdf',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const visitId = Number(req.params['id']);
+        if (!Number.isInteger(visitId) || visitId <= 0) {
+          res.status(400).json({ error: 'Invalid visit ID' });
+          return;
+        }
+        const visit = await getVisitById(visitId);
+        if (!visit) {
+          res.status(404).json({ error: 'Visit not found' });
+          return;
+        }
+        const staffList = await listPublicStaffProfiles();
+        const doctor = staffList.find((s) => s.code === visit.doctorCode);
+        const pdf = await generatePrescriptionPdf(
+          visit as unknown as Parameters<typeof generatePrescriptionPdf>[0],
+          doctor as unknown as Parameters<typeof generatePrescriptionPdf>[1],
+        );
+        const safeTok = formatToken(visit.department, visit.tokenNumber).replace(/[^a-zA-Z0-9_-]/g, '-');
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="Prescription-${safeTok}-${visit.visitDate}.pdf"`,
+        );
+        res.send(pdf);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to generate prescription PDF';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  // Manual send / retry Bill PDF + Prescription PDF via WhatsApp Business Cloud API
+  app.post(
+    '/api/invoices/:id/send-whatsapp',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const invoiceId = Number(req.params['id']);
+        if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
+          res.status(400).json({ error: 'Invalid invoice ID' });
+          return;
+        }
+        const inv = await getInvoiceById(invoiceId);
+        if (!inv) {
+          res.status(404).json({ error: 'Invoice not found' });
+          return;
+        }
+        const visit = await getVisitById(inv.visitId);
+        if (!visit) {
+          res.status(404).json({ error: 'Visit not found' });
+          return;
+        }
+        const result = await dispatchWhatsAppBundle(inv, visit, req.staff);
+        res.json({ whatsapp: result });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to send WhatsApp PDFs';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  // WhatsApp PDF delivery logs
+  app.get('/api/whatsapp/logs', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+    try {
+      const rawLimit = Number(req.query['limit'] ?? 60);
+      const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.round(rawLimit))) : 60;
+      const logs = await listWhatsAppLogs(limit);
+      res.json({ logs });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load WhatsApp logs';
+      res.status(500).json({ error: message });
+    }
+  });
 
   // Quick-Tap Clinical Templates
   app.post(
@@ -1306,14 +1531,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
   app.get('/api/settings', requireStaffSession, async (_req: StaffAuthRequest, res: Response) => {
     try {
       const settings = await getClinicSettings();
-      res.json({
-        settings: {
-          upiId: settings['upiId'] ?? '',
-          payeeName: settings['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
-          tvNotice: settings['tvNotice'] ?? '',
-          tvNoticeMarathi: settings['tvNoticeMarathi'] ?? '',
-        },
-      });
+      res.json({ settings: buildSettingsPayload(settings) });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to load settings';
       res.status(500).json({ error: message });
@@ -1331,6 +1549,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         payeeName?: string;
         tvNotice?: string;
         tvNoticeMarathi?: string;
+        whatsappAutoSend?: boolean;
+        whatsappPhoneNumberId?: string;
+        whatsappCountryCode?: string;
+        whatsappAccessToken?: string;
       };
       const current = await getClinicSettings();
       const updates: Record<string, string> = {};
@@ -1368,15 +1590,26 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         }
         updates['tvNoticeMarathi'] = tvNoticeMarathi;
       }
+      if (body.whatsappAutoSend !== undefined) {
+        updates['whatsappAutoSend'] = body.whatsappAutoSend ? 'true' : 'false';
+      }
+      if (body.whatsappPhoneNumberId !== undefined) {
+        const pid = body.whatsappPhoneNumberId.trim();
+        if (pid && !/^\d{6,32}$/.test(pid)) {
+          res.status(400).json({ error: 'WhatsApp Phone Number ID should contain only digits.' });
+          return;
+        }
+        updates['whatsappPhoneNumberId'] = pid;
+      }
+      if (body.whatsappCountryCode !== undefined) {
+        const cc = body.whatsappCountryCode.replace(/\D/g, '') || '91';
+        updates['whatsappCountryCode'] = cc.slice(0, 4);
+      }
+      if (typeof body.whatsappAccessToken === 'string' && body.whatsappAccessToken.trim() !== '') {
+        updates['whatsappAccessToken'] = body.whatsappAccessToken.trim();
+      }
       if (Object.keys(updates).length === 0) {
-        res.json({
-          settings: {
-            upiId: current['upiId'] ?? '',
-            payeeName: current['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
-            tvNotice: current['tvNotice'] ?? '',
-            tvNoticeMarathi: current['tvNoticeMarathi'] ?? '',
-          },
-        });
+        res.json({ settings: buildSettingsPayload(current) });
         return;
       }
       const saved = await saveClinicSettings(updates);
@@ -1386,17 +1619,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         'settings',
         Object.keys(updates).join(','),
         `Updated clinic settings: ${Object.keys(updates)
-          .map((k) => (k === 'upiId' || k === 'payeeName' ? k : `${k} text`))
+          .map((k) => (k === 'whatsappAccessToken' ? 'whatsappAccessToken (masked)' : k))
           .join(', ')}.`,
       );
-      res.json({
-        settings: {
-          upiId: saved['upiId'] ?? '',
-          payeeName: saved['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
-          tvNotice: saved['tvNotice'] ?? '',
-          tvNoticeMarathi: saved['tvNoticeMarathi'] ?? '',
-        },
-      });
+      res.json({ settings: buildSettingsPayload(saved) });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to save settings';
       res.status(500).json({ error: message });

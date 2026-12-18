@@ -13,6 +13,7 @@ import {
   staffProfiles,
   users,
   visits,
+  whatsappLogs,
   type ClinicalFindingsPayload,
   type PrescriptionItem,
   type ProcedureItem,
@@ -616,6 +617,28 @@ export async function listInvoices() {
   }
 }
 
+export async function getInvoiceById(invoiceId: number) {
+  try {
+    const rows = await db
+      .select({
+        invoice: invoices,
+        patient: patients,
+        visit: visits,
+      })
+      .from(invoices)
+      .innerJoin(patients, eq(invoices.patientId, patients.id))
+      .innerJoin(visits, eq(invoices.visitId, visits.id))
+      .where(eq(invoices.id, invoiceId))
+      .limit(1);
+
+    const r = rows[0];
+    if (!r) return null;
+    return { ...r.invoice, patient: r.patient, visit: r.visit };
+  } catch (error) {
+    throw wrapDbError('getInvoiceById', error);
+  }
+}
+
 export async function settleInvoicePayment(
   invoiceId: number,
   input: { discount: number; paidAmount: number; paymentMode: string },
@@ -906,6 +929,22 @@ export async function ensureOpsTables(): Promise<void> {
           created_at timestamp NOT NULL DEFAULT now()
         )
       `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS whatsapp_logs (
+          id serial PRIMARY KEY,
+          invoice_id integer NOT NULL DEFAULT 0,
+          visit_id integer NOT NULL DEFAULT 0,
+          patient_id integer NOT NULL DEFAULT 0,
+          patient_name text NOT NULL DEFAULT '',
+          phone text NOT NULL DEFAULT '',
+          doc_type text NOT NULL,
+          file_name text NOT NULL DEFAULT '',
+          status text NOT NULL,
+          provider_message_id text NOT NULL DEFAULT '',
+          error_message text NOT NULL DEFAULT '',
+          created_at timestamp NOT NULL DEFAULT now()
+        )
+      `);
     })().catch((error) => {
       opsTablesPromise = null;
       throw wrapDbError('ensureOpsTables', error);
@@ -1133,5 +1172,55 @@ export async function listTodayVisitsForDisplay() {
       .orderBy(asc(visits.tokenNumber), asc(visits.id));
   } catch (error) {
     throw wrapDbError('listTodayVisitsForDisplay', error);
+  }
+}
+
+export async function createWhatsAppLog(input: {
+  invoiceId: number;
+  visitId: number;
+  patientId: number;
+  patientName: string;
+  phone: string;
+  docType: 'bill' | 'rx';
+  fileName: string;
+  status: 'sent' | 'failed' | 'not_configured';
+  providerMessageId?: string;
+  errorMessage?: string;
+}) {
+  try {
+    await ensureOpsTables();
+    const rows = await db
+      .insert(whatsappLogs)
+      .values({
+        invoiceId: input.invoiceId,
+        visitId: input.visitId,
+        patientId: input.patientId,
+        patientName: input.patientName,
+        phone: input.phone,
+        docType: input.docType,
+        fileName: input.fileName,
+        status: input.status,
+        providerMessageId: input.providerMessageId ?? '',
+        errorMessage: input.errorMessage ?? '',
+      })
+      .returning();
+    return rows[0] ?? null;
+  } catch (error) {
+    console.error('createWhatsAppLog:', error);
+    return null;
+  }
+}
+
+export async function listWhatsAppLogs(limit = 60) {
+  try {
+    await ensureOpsTables();
+    const capped = Math.min(200, Math.max(1, Math.round(limit)));
+    return await db
+      .select()
+      .from(whatsappLogs)
+      .orderBy(desc(whatsappLogs.id))
+      .limit(capped);
+  } catch (error) {
+    throw wrapDbError('listWhatsAppLogs', error);
   }
 }

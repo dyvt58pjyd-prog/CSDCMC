@@ -1,4 +1,5 @@
-import { Printer, X } from 'lucide-react';
+import { useState } from 'react';
+import { Download, Loader2, Printer, Send, X } from 'lucide-react';
 import type { InvoiceRecord, StaffProfile, VisitRecord } from '../types/clinic.ts';
 import { formatInr, formatToken } from '../utils/clinicLogic.ts';
 import { UpiQrCard } from './UpiQrCard.tsx';
@@ -8,6 +9,7 @@ interface PrintSheetModalProps {
   visit: VisitRecord;
   invoice?: InvoiceRecord | null;
   staffList: StaffProfile[];
+  staffFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   onClose: () => void;
 }
 
@@ -16,8 +18,98 @@ export function PrintSheetModal({
   visit,
   invoice,
   staffList,
+  staffFetch,
   onClose,
 }: PrintSheetModalProps) {
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [sendingWa, setSendingWa] = useState(false);
+  const [waStatus, setWaStatus] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
+
+  const handleDownloadPdf = async () => {
+    if (!staffFetch) return;
+    setDownloadingPdf(true);
+    setWaStatus(null);
+    try {
+      const url =
+        mode === 'receipt' && invoice
+          ? `/api/invoices/${invoice.id}/bill.pdf`
+          : `/api/visits/${visit.id}/prescription.pdf`;
+      const res = await staffFetch(url);
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || 'Could not generate PDF');
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download =
+        mode === 'receipt' && invoice
+          ? `Bill-${invoice.invoiceNumber}.pdf`
+          : `Prescription-${formatToken(visit.department, visit.tokenNumber)}-${visit.visitDate}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+    } catch (error) {
+      setWaStatus({
+        kind: 'err',
+        text: error instanceof Error ? error.message : 'PDF download failed',
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleSendWhatsApp = async () => {
+    if (!staffFetch || !invoice) return;
+    setSendingWa(true);
+    setWaStatus(null);
+    try {
+      const res = await staffFetch(`/api/invoices/${invoice.id}/send-whatsapp`, {
+        method: 'POST',
+      });
+      const data = (await res.json()) as {
+        whatsapp?: {
+          configured?: boolean;
+          phone?: string;
+          sentCount?: number;
+          totalCount?: number;
+          results?: Array<{ docType: string; status: string; errorMessage?: string }>;
+        };
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'WhatsApp send failed');
+      }
+      const wa = data.whatsapp;
+      if (!wa?.configured) {
+        setWaStatus({
+          kind: 'warn',
+          text: 'WhatsApp Cloud API not configured yet. Add credentials in Super Admin -> Settings.',
+        });
+      } else if ((wa.sentCount ?? 0) === 2) {
+        setWaStatus({
+          kind: 'ok',
+          text: `Bill PDF & Rx PDF sent to WhatsApp (+${wa.phone}).`,
+        });
+      } else {
+        const reason = wa.results?.find((r) => r.status !== 'sent')?.errorMessage || 'Check delivery log';
+        setWaStatus({
+          kind: 'err',
+          text: `Sent ${wa.sentCount ?? 0}/2 PDFs: ${reason}`,
+        });
+      }
+    } catch (error) {
+      setWaStatus({
+        kind: 'err',
+        text: error instanceof Error ? error.message : 'WhatsApp send failed',
+      });
+    } finally {
+      setSendingWa(false);
+    }
+  };
+
   const doctor = staffList.find((s) => s.code === visit.doctorCode);
   const toothEntries = Object.entries(visit.clinicalFindings?.toothChart ?? {}).filter(
     ([, cond]) => cond && cond !== 'Healthy',
@@ -38,7 +130,37 @@ export function PrintSheetModal({
           <h3 className="text-sm sm:text-base font-bold text-slate-900">
             {mode === 'rx' ? 'Clinical Prescription (Rx)' : 'Clinic Fee Receipt'}
           </h3>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {staffFetch && (mode === 'rx' || invoice) && (
+              <button
+                type="button"
+                onClick={() => void handleDownloadPdf()}
+                disabled={downloadingPdf}
+                className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {downloadingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                PDF
+              </button>
+            )}
+            {staffFetch && invoice && (
+              <button
+                type="button"
+                onClick={() => void handleSendWhatsApp()}
+                disabled={sendingWa}
+                className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {sendingWa ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                Send Bill+Rx
+              </button>
+            )}
             <button
               type="button"
               onClick={() => window.print()}
@@ -57,6 +179,19 @@ export function PrintSheetModal({
             </button>
           </div>
         </div>
+        {waStatus && (
+          <div
+            className={`px-4 py-2 text-xs font-medium border-b ${
+              waStatus.kind === 'ok'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : waStatus.kind === 'warn'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-rose-50 text-rose-800 border-rose-200'
+            }`}
+          >
+            {waStatus.text}
+          </div>
+        )}
 
         <div id="clinic-print-sheet" className="p-4 sm:p-8 overflow-y-auto space-y-6 text-slate-900">
           {/* Letterhead */}

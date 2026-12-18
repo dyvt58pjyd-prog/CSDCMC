@@ -117,6 +117,21 @@ export interface ClinicalTemplate {
   sortOrder: number;
 }
 
+export interface WhatsAppLogRecord {
+  id: number;
+  invoiceId: number;
+  visitId: number;
+  patientId: number;
+  patientName: string;
+  phone: string;
+  docType: 'bill' | 'rx';
+  fileName: string;
+  status: 'sent' | 'failed' | 'not_configured';
+  providerMessageId: string;
+  errorMessage: string;
+  createdAt: string;
+}
+
 export interface ClinicBootstrapPayload {
   clinic: {
     name: string;

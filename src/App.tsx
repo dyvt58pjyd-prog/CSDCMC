@@ -1236,6 +1236,7 @@ export default function App() {
             visit={printState.visit}
             invoice={printState.invoice}
             staffList={clinicData.staff}
+            staffFetch={staffFetch}
             onClose={() => setPrintState(null)}
           />
         </Suspense>
