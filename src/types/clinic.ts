@@ -42,7 +42,7 @@ export interface VisitRecord {
   department: Department;
   doctorCode: string;
   visitType: string;
-  status: 'waiting' | 'in_consultation' | 'billing_pending' | 'completed' | 'cancelled';
+  status: 'waiting' | 'in_consultation' | 'billing_pending' | 'completed' | 'cancelled' | 'rejected';
   chiefComplaints: string[];
   clinicalFindings: ClinicalFindingsPayload;
   diagnosis: string[];

@@ -214,6 +214,8 @@ export function getStatusLabel(status: string): string {
       return 'Completed';
     case 'cancelled':
       return 'Cancelled';
+    case 'rejected':
+      return 'Rejected';
     default:
       return status;
   }

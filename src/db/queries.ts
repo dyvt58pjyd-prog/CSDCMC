@@ -885,8 +885,10 @@ export async function listTodayVisitsForDisplay() {
         department: visits.department,
         doctorCode: visits.doctorCode,
         status: visits.status,
+        patientName: patients.fullName,
       })
       .from(visits)
+      .innerJoin(patients, eq(visits.patientId, patients.id))
       .where(eq(visits.visitDate, getTodayYmd()))
       .orderBy(asc(visits.tokenNumber), asc(visits.id));
   } catch (error) {

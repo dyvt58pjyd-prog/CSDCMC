@@ -135,6 +135,13 @@
     line-height: 1.05;
     margin-top: 6px;
   }
+  .serving-name {
+    color: #ffffff;
+    font-size: 22px;
+    font-weight: bold;
+    margin-top: 8px;
+    line-height: 1.25;
+  }
   .token-skin { color: #5eead4; }
   .token-dental { color: #a5b4fc; }
   .token-empty { color: #475569; font-size: 46px; }
@@ -308,6 +315,9 @@
       html += '    <div class="serving-label">Now Serving</div>';
       if (doc.currentToken !== null && doc.currentToken !== undefined) {
         html += '    <div class="serving-token ' + (isDental ? 'token-dental' : 'token-skin') + '">' + esc(formatToken(doc.department, doc.currentToken)) + '</div>';
+        if (doc.currentPatientName) {
+          html += '    <div class="serving-name">' + esc(doc.currentPatientName) + '</div>';
+        }
       } else {
         html += '    <div class="serving-token token-empty">--</div>';
         html += '    <div class="free-note">Cabin is free</div>';

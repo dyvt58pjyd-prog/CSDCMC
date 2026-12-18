@@ -1053,6 +1053,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             credentials: doc.credentials,
             department: doc.department,
             currentToken: current?.tokenNumber ?? null,
+            currentPatientName: current?.patientName ?? null,
             waitingTokens: waiting.map((v) => v.tokenNumber),
           };
         });

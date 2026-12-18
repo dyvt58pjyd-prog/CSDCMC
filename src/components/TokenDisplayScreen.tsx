@@ -8,6 +8,7 @@ interface DisplayDoctor {
   credentials: string;
   department: string;
   currentToken: number | null;
+  currentPatientName: string | null;
   waitingTokens: number[];
 }
 
@@ -169,6 +170,11 @@ export function TokenDisplayScreen() {
                       </div>
                       <div className="text-xs text-slate-400 mt-2">Cabin is free</div>
                     </>
+                  )}
+                  {doc.currentPatientName && (
+                    <div className="text-sm sm:text-base font-bold text-white mt-2 truncate">
+                      {doc.currentPatientName}
+                    </div>
                   )}
                 </div>
 
