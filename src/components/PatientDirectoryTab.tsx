@@ -1,6 +1,7 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Calendar,
   Check,
   Copy,
   History,
@@ -25,6 +26,8 @@ import {
   formatRxWhatsAppSummary,
   formatToken,
   getDoctorShortName,
+  getStatusLabel,
+  getTodayYmd,
 } from '../utils/clinicLogic.ts';
 const PatientAttachmentsPanel = lazy(() =>
   import('./PatientAttachmentsPanel.tsx').then((m) => ({
@@ -68,6 +71,11 @@ export function PatientDirectoryTab({
   onOpenPrintReceipt,
 }: PatientDirectoryTabProps) {
   const [search, setSearch] = useState('');
+  const todayYmd = useMemo(() => getTodayYmd(), []);
+  const [visitDate, setVisitDate] = useState('');
+  const [dateVisits, setDateVisits] = useState<VisitRecord[] | null>(null);
+  const [loadingDateVisits, setLoadingDateVisits] = useState(false);
+  const [dateError, setDateError] = useState('');
   const [deptFilter, setDeptFilter] = useState<'all' | 'skin' | 'dental'>(
     lockedDepartment ?? 'all',
   );
@@ -89,6 +97,58 @@ export function PatientDirectoryTab({
   const [savingEdit, setSavingEdit] = useState(false);
 
   const activeDepartment = lockedDepartment ?? deptFilter;
+
+  useEffect(() => {
+    if (!visitDate) {
+      setDateVisits(null);
+      setDateError('');
+      setLoadingDateVisits(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingDateVisits(true);
+    setDateError('');
+    const token =
+      typeof window !== 'undefined'
+        ? window.sessionStorage.getItem('clinic_staff_token') ?? ''
+        : '';
+    void fetch(`/api/visits?date=${encodeURIComponent(visitDate)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then(async (res) => {
+        const data = (await res.json()) as { visits?: VisitRecord[]; error?: string };
+        if (!res.ok) throw new Error(data.error || 'Unable to load patient list for this date');
+        if (!cancelled) setDateVisits(data.visits ?? []);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDateVisits([]);
+          setDateError(err instanceof Error ? err.message : 'Unable to load patient list for this date');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDateVisits(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visitDate]);
+
+  const displayedVisits = useMemo(
+    () => (visitDate ? dateVisits ?? [] : visits),
+    [visitDate, dateVisits, visits],
+  );
+
+  const visitsByPatient = useMemo(() => {
+    const map = new Map<number, VisitRecord[]>();
+    for (const v of displayedVisits) {
+      if (activeDepartment !== 'all' && v.department !== activeDepartment) continue;
+      const list = map.get(v.patientId) ?? [];
+      list.push(v);
+      map.set(v.patientId, list);
+    }
+    return map;
+  }, [displayedVisits, activeDepartment]);
 
   const patientDeptMap = useMemo(() => {
     const map = new Map<number, Set<'skin' | 'dental'>>();
@@ -112,7 +172,10 @@ export function PatientDirectoryTab({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return patients.filter((p) => {
-      if (activeDepartment !== 'all') {
+      if (visitDate) {
+        const dayVisits = visitsByPatient.get(p.id) ?? [];
+        if (dayVisits.length === 0) return false;
+      } else if (activeDepartment !== 'all') {
         const depts = patientDeptMap.get(p.id);
         if (depts && !depts.has(activeDepartment)) {
           return false;
@@ -127,7 +190,7 @@ export function PatientDirectoryTab({
         (p.address || '').toLowerCase().includes(q)
       );
     });
-  }, [patients, search, activeDepartment, patientDeptMap]);
+  }, [patients, search, activeDepartment, patientDeptMap, visitDate, visitsByPatient]);
 
   const scopedTimeline = useMemo(
     () =>
@@ -232,6 +295,7 @@ export function PatientDirectoryTab({
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Instant access to past visits, odontogram charts, Rx copies & fee receipts ({filtered.length} patients)
+            {visitDate ? ` · Visits on ${visitDate}` : ''}
           </p>
         </div>
 
@@ -261,6 +325,37 @@ export function PatientDirectoryTab({
             </div>
           )}
 
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setVisitDate(todayYmd)}
+              className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                visitDate === todayYmd
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+              Today
+            </button>
+            <input
+              type="date"
+              value={visitDate}
+              onChange={(e) => setVisitDate(e.target.value)}
+              aria-label="Filter patients by visit date"
+              className="min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl font-mono-tabular"
+            />
+            {visitDate && (
+              <button
+                type="button"
+                onClick={() => setVisitDate('')}
+                className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                All Dates
+              </button>
+            )}
+          </div>
+
           <div className="relative w-full sm:w-72">
             <Search
               className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
@@ -277,6 +372,20 @@ export function PatientDirectoryTab({
           </div>
         </div>
       </div>
+
+      {dateError && (
+        <div className="px-4 py-2.5 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700">
+          {dateError}
+        </div>
+      )}
+      {visitDate && (
+        <div className="px-4 py-2.5 bg-teal-50 border border-teal-200 rounded-xl text-xs font-medium text-teal-900 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Day-wise patient list for <strong className="font-mono-tabular">{visitDate}</strong>
+          </span>
+          <span>{loadingDateVisits ? 'Loading visits...' : `${filtered.length} patients`}</span>
+        </div>
+      )}
 
       {/* Patient Cards on Mobile / Table on Desktop */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
@@ -317,6 +426,20 @@ export function PatientDirectoryTab({
                   </span>
                 </div>
 
+                {(visitsByPatient.get(p.id) ?? []).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(visitsByPatient.get(p.id) ?? []).map((v) => (
+                      <span
+                        key={v.id}
+                        className="text-[11px] font-medium px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700"
+                      >
+                        {v.visitDate} · {formatToken(v.department, v.tokenNumber)} ·{' '}
+                        {getStatusLabel(v.status)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
@@ -355,6 +478,7 @@ export function PatientDirectoryTab({
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                 <th className="py-3 px-4">UHID</th>
                 <th className="py-3 px-4">Patient Name</th>
+                <th className="py-3 px-4">Visit Date / Token</th>
                 <th className="py-3 px-4">Age / Sex</th>
                 <th className="py-3 px-4">Mobile Number</th>
                 <th className="py-3 px-4">Address & City</th>
@@ -365,7 +489,7 @@ export function PatientDirectoryTab({
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-500">
+                  <td colSpan={8} className="py-8 text-center text-slate-500">
                     No matching patient records found.
                   </td>
                 </tr>
@@ -374,6 +498,20 @@ export function PatientDirectoryTab({
                   <tr key={p.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4 font-mono-tabular text-slate-600">{p.uhid}</td>
                     <td className="py-3 px-4 font-bold text-slate-900">{p.fullName}</td>
+                    <td className="py-3 px-4">
+                      {(visitsByPatient.get(p.id) ?? []).length === 0 ? (
+                        <span className="text-slate-400">—</span>
+                      ) : (
+                        <div className="flex flex-col gap-1 font-mono-tabular text-slate-700">
+                          {(visitsByPatient.get(p.id) ?? []).map((v) => (
+                            <span key={v.id} className="whitespace-nowrap">
+                              {v.visitDate} · {formatToken(v.department, v.tokenNumber)} ·{' '}
+                              {getStatusLabel(v.status)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-4 font-mono-tabular text-slate-700">
                       {p.age}y / {p.gender}
                     </td>

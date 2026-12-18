@@ -73,12 +73,16 @@ export function TokenDisplayScreen() {
         <div className="min-w-0">
           <div className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.2em] text-teal-300">
             Live OPD Token Display
+            <span className="block normal-case tracking-normal font-medium text-[12px] sm:text-sm mt-0.5">
+              थेट ओपीडी टोकन प्रदर्शन
+            </span>
           </div>
           <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight mt-1">
             {payload?.clinic.name ?? 'Chaudhari Skin and Dental Care Multispeciality Clinic'}
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
             {payload?.clinic.location ?? 'Khamgaon, Maharashtra'}
+            <span className="block text-[12px]">खामगाव, महाराष्ट्र</span>
           </p>
         </div>
         <div className="text-left sm:text-right">
@@ -93,20 +97,20 @@ export function TokenDisplayScreen() {
               }`}
               aria-hidden="true"
             />
-            {error ? 'Reconnecting...' : 'Updates automatically every 5 seconds'}
+            {error ? 'Reconnecting... / पुन्हा जोडत आहे...' : 'Updates automatically every 5 seconds / प्रत्येक ५ सेकंदाला अपडेट'}
           </div>
         </div>
       </header>
 
       {error && !payload && (
         <div className="bg-red-500/10 border border-red-400/30 rounded-2xl p-4 text-sm text-red-200">
-          {error}. Retrying automatically...
+          {error}. Retrying automatically... / पुन्हा प्रयत्न सुरू आहे...
         </div>
       )}
 
       {!payload && !error && (
         <div className="flex-1 flex items-center justify-center text-sm text-slate-400">
-          Loading today&apos;s OPD tokens...
+          Loading today&apos;s OPD tokens... / आजचे ओपीडी टोकन लोड होत आहेत...
         </div>
       )}
 
@@ -114,7 +118,7 @@ export function TokenDisplayScreen() {
         <main className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-4 content-start">
           {payload.doctors.length === 0 && (
             <div className="col-span-full text-center text-slate-400 py-16">
-              No doctors are available for display right now.
+              No doctors are available for display right now. / सध्या कोणतेही डॉक्टर उपलब्ध नाहीत.
             </div>
           )}
           {payload.doctors.map((doc) => {
@@ -147,13 +151,16 @@ export function TokenDisplayScreen() {
                         : 'bg-teal-500/20 text-teal-200 border border-teal-400/30'
                     }`}
                   >
-                    {isDental ? 'Dental' : 'Skin'}
+                    {isDental ? 'Dental / दंत' : 'Skin / त्वचा'}
                   </span>
                 </div>
 
                 <div className="text-center py-3 rounded-2xl bg-slate-950/60 border border-white/10">
                   <div className="text-[11px] sm:text-xs uppercase tracking-[0.25em] text-slate-400 font-semibold">
                     Now Serving
+                    <span className="block normal-case tracking-normal text-[12px] mt-0.5">
+                      आता बोलावले जात आहे
+                    </span>
                   </div>
                   {doc.currentToken != null ? (
                     <div
@@ -168,7 +175,9 @@ export function TokenDisplayScreen() {
                       <div className="font-mono-tabular font-extrabold text-4xl sm:text-5xl leading-none mt-2 text-slate-600">
                         --
                       </div>
-                      <div className="text-xs text-slate-400 mt-2">Cabin is free</div>
+                      <div className="text-xs text-slate-400 mt-2">
+                        Cabin is free / केबिन रिकामी आहे
+                      </div>
                     </>
                   )}
                   {doc.currentPatientName && (
@@ -181,9 +190,14 @@ export function TokenDisplayScreen() {
                 <div>
                   <div className="text-[11px] sm:text-xs uppercase tracking-wider text-slate-400 font-semibold mb-2">
                     Up Next
+                    <span className="block normal-case tracking-normal text-[12px] mt-0.5">
+                      पुढील टोकन
+                    </span>
                   </div>
                   {doc.waitingTokens.length === 0 ? (
-                    <div className="text-xs text-slate-500">No waiting tokens.</div>
+                    <div className="text-xs text-slate-500">
+                      No waiting tokens. / प्रतीक्षेत टोकन नाहीत.
+                    </div>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {doc.waitingTokens.map((token, idx) => (
@@ -209,6 +223,9 @@ export function TokenDisplayScreen() {
 
       <footer className="border-t border-white/10 pt-3 text-center text-[11px] sm:text-xs text-slate-400">
         Please keep your token ready and wait near the reception until your token is called.
+        <span className="block text-[12px] mt-0.5">
+          कृपया तुमचे टोकन तयार ठेवा आणि तुमचे टोकन बोलावले जाईपर्यंत रिसेप्शनजवळ थांबा.
+        </span>
       </footer>
     </div>
   );

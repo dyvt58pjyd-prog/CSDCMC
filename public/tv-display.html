@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Live Token Display — Chaudhari Skin &amp; Dental Care Clinic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@500;700&display=swap" rel="stylesheet">
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -13,6 +16,16 @@
     font-family: Arial, Helvetica, sans-serif;
     min-height: 100vh;
     padding: 20px 24px 16px 24px;
+  }
+  .mr {
+    font-family: "Noto Sans Devanagari", Mangal, "Nirmala UI", Arial, sans-serif;
+  }
+  .mr-line {
+    display: block;
+    font-weight: normal;
+    letter-spacing: 0;
+    text-transform: none;
+    margin-top: 2px;
   }
   .top {
     border-bottom: 1px solid #263349;
@@ -28,6 +41,11 @@
     letter-spacing: 3px;
     text-transform: uppercase;
   }
+  .eyebrow .mr-line {
+    font-size: 16px;
+    letter-spacing: 0.5px;
+    margin-top: 3px;
+  }
   h1 {
     margin: 6px 0 2px 0;
     font-size: 30px;
@@ -35,6 +53,7 @@
     color: #ffffff;
   }
   .location { color: #94a3b8; font-size: 15px; margin: 0; }
+  .location .mr-line { font-size: 15px; margin-top: 1px; }
   .clock {
     font-family: "Courier New", Courier, monospace;
     font-size: 46px;
@@ -111,6 +130,7 @@
     padding: 6px 12px;
     border-radius: 20px;
   }
+  .badge .mr-line { font-size: 13px; letter-spacing: 0.5px; margin-top: 1px; }
   .badge-skin { background-color: #123c3a; color: #99f6e4; border: 1px solid #2dd4bf; }
   .badge-dental { background-color: #27275c; color: #c7d2fe; border: 1px solid #818cf8; }
   .serving-box {
@@ -127,6 +147,12 @@
     font-weight: bold;
     text-transform: uppercase;
     letter-spacing: 3px;
+  }
+  .serving-label .mr-line, .next-label .mr-line {
+    font-size: 15px;
+    letter-spacing: 0.5px;
+    color: #cbd5e1;
+    margin-top: 2px;
   }
   .serving-token {
     font-family: "Courier New", Courier, monospace;
@@ -146,6 +172,7 @@
   .token-dental { color: #a5b4fc; }
   .token-empty { color: #475569; font-size: 46px; }
   .free-note { color: #94a3b8; font-size: 14px; margin-top: 4px; }
+  .free-note .mr-line { font-size: 15px; margin-top: 1px; }
   .next-label {
     color: #94a3b8;
     font-size: 13px;
@@ -188,6 +215,10 @@
     color: #94a3b8;
     font-size: 15px;
   }
+  .footer .mr-line {
+    font-size: 16px;
+    margin-top: 3px;
+  }
   @media (max-width: 900px) {
     .card { width: 100%; float: none; margin: 0 0 16px 0; }
     .top-left, .top-right { float: none; max-width: 100%; text-align: left; }
@@ -198,24 +229,24 @@
 <body>
   <div class="top">
     <div class="top-left">
-      <div class="eyebrow">Live OPD Token Display</div>
+      <div class="eyebrow">Live OPD Token Display<span class="mr-line mr">थेट ओपीडी टोकन प्रदर्शन</span></div>
       <h1 id="clinicName">Chaudhari Skin and Dental Care Multispeciality Clinic</h1>
-      <p class="location" id="clinicLocation">Khamgaon, Maharashtra</p>
+      <p class="location" id="clinicLocation">Khamgaon, Maharashtra<span class="mr-line mr">खामगाव, महाराष्ट्र</span></p>
     </div>
     <div class="top-right">
       <div class="clock" id="clock">--:--:--</div>
       <div class="date" id="date">&nbsp;</div>
-      <div class="status" id="status"><span class="dot"></span><span id="statusText">Connecting...</span></div>
+      <div class="status" id="status"><span class="dot"></span><span id="statusText">Connecting...<span class="mr-line mr">जोडत आहे...</span></span></div>
     </div>
     <div class="clear"></div>
   </div>
 
   <div id="notice" class="notice" style="display:none;"></div>
   <div id="cards" class="cards">
-    <div class="loading">Loading today's OPD tokens...</div>
+    <div class="loading">Loading today's OPD tokens...<span class="mr-line mr">आजचे ओपीडी टोकन लोड होत आहेत...</span></div>
   </div>
 
-  <div class="footer">Please keep your token ready and wait near the reception until your token is called.</div>
+  <div class="footer">Please keep your token ready and wait near the reception until your token is called.<span class="mr-line mr">कृपया तुमचे टोकन तयार ठेवा आणि तुमचे टोकन बोलावले जाईपर्यंत रिसेप्शनजवळ थांबा.</span></div>
 
 <script>
 (function () {
@@ -283,11 +314,11 @@
   function renderDoctors() {
     if (!payload) { return; }
     clinicNameEl.innerHTML = esc(payload.clinic && payload.clinic.name ? payload.clinic.name : 'Chaudhari Skin and Dental Care Multispeciality Clinic');
-    clinicLocationEl.innerHTML = esc(payload.clinic && payload.clinic.location ? payload.clinic.location : 'Khamgaon, Maharashtra');
+    clinicLocationEl.innerHTML = esc(payload.clinic && payload.clinic.location ? payload.clinic.location : 'Khamgaon, Maharashtra') + '<span class="mr-line mr">खामगाव, महाराष्ट्र</span>';
 
     var docs = payload.doctors || [];
     if (docs.length === 0) {
-      cardsEl.innerHTML = '<div class="empty-msg">No doctors are available for display right now.</div>';
+      cardsEl.innerHTML = '<div class="empty-msg">No doctors are available for display right now.<span class="mr-line mr">सध्या कोणतेही डॉक्टर उपलब्ध नाहीत.</span></div>';
       return;
     }
 
@@ -306,13 +337,13 @@
       html += '      </div>';
       html += '    </div>';
       html += '    <div class="card-head-right">';
-      html += '      <span class="badge ' + (isDental ? 'badge-dental' : 'badge-skin') + '">' + (isDental ? 'Dental' : 'Skin') + '</span>';
+      html += '      <span class="badge ' + (isDental ? 'badge-dental' : 'badge-skin') + '">' + (isDental ? 'Dental' : 'Skin') + '<span class="mr-line mr">' + (isDental ? 'दंत' : 'त्वचा') + '</span></span>';
       html += '    </div>';
       html += '    <div class="clear"></div>';
       html += '  </div>';
 
       html += '  <div class="serving-box">';
-      html += '    <div class="serving-label">Now Serving</div>';
+      html += '    <div class="serving-label">Now Serving<span class="mr-line mr">आता बोलावले जात आहे</span></div>';
       if (doc.currentToken !== null && doc.currentToken !== undefined) {
         html += '    <div class="serving-token ' + (isDental ? 'token-dental' : 'token-skin') + '">' + esc(formatToken(doc.department, doc.currentToken)) + '</div>';
         if (doc.currentPatientName) {
@@ -320,14 +351,14 @@
         }
       } else {
         html += '    <div class="serving-token token-empty">--</div>';
-        html += '    <div class="free-note">Cabin is free</div>';
+        html += '    <div class="free-note">Cabin is free<span class="mr-line mr">केबिन रिकामी आहे</span></div>';
       }
       html += '  </div>';
 
-      html += '  <div class="next-label">Up Next</div>';
+      html += '  <div class="next-label">Up Next<span class="mr-line mr">पुढील टोकन</span></div>';
       var waiting = doc.waitingTokens || [];
       if (waiting.length === 0) {
-        html += '  <div class="no-waiting">No waiting tokens.</div>';
+        html += '  <div class="no-waiting">No waiting tokens.<span class="mr-line mr">प्रतीक्षेत टोकन नाहीत.</span></div>';
       } else {
         html += '  <div class="tokens">';
         for (var j = 0; j < waiting.length; j++) {
@@ -343,10 +374,10 @@
   function setStatus(isError) {
     if (isError) {
       statusEl.className = 'status bad';
-      statusTextEl.innerHTML = 'Reconnecting...';
+      statusTextEl.innerHTML = 'Reconnecting...<span class="mr-line mr">पुन्हा जोडत आहे...</span>';
     } else {
       statusEl.className = 'status';
-      statusTextEl.innerHTML = 'Updates automatically every 5 seconds';
+      statusTextEl.innerHTML = 'Updates automatically every 5 seconds<span class="mr-line mr">प्रत्येक ५ सेकंदाला स्वयंचलित अपडेट</span>';
     }
   }
 
@@ -382,7 +413,7 @@
       setStatus(true);
       if (!payload) {
         noticeEl.style.display = 'block';
-        noticeEl.innerHTML = esc(lastError) + '. Retrying automatically...';
+        noticeEl.innerHTML = esc(lastError) + '. Retrying automatically...<span class="mr-line mr">पुन्हा प्रयत्न सुरू आहे...</span>';
       }
     };
 
@@ -392,7 +423,7 @@
       setStatus(true);
       if (!payload) {
         noticeEl.style.display = 'block';
-        noticeEl.innerHTML = 'Unable to load token display. Retrying automatically...';
+        noticeEl.innerHTML = 'Unable to load token display. Retrying automatically...<span class="mr-line mr">टोकन डिस्प्ले लोड होत नाही. पुन्हा प्रयत्न सुरू आहे...</span>';
       }
     };
 
@@ -402,7 +433,7 @@
       setStatus(true);
       if (!payload) {
         noticeEl.style.display = 'block';
-        noticeEl.innerHTML = 'Unable to load token display. Retrying automatically...';
+        noticeEl.innerHTML = 'Unable to load token display. Retrying automatically...<span class="mr-line mr">टोकन डिस्प्ले लोड होत नाही. पुन्हा प्रयत्न सुरू आहे...</span>';
       }
     };
 
