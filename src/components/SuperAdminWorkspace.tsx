@@ -4,12 +4,17 @@ import {
   BarChart3,
   CheckCircle2,
   ClipboardCheck,
+  Copy,
   Database,
+  Download,
+  History,
+  Link2,
   Plus,
   QrCode,
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Tv,
   UserCog,
   Users,
 } from 'lucide-react';
@@ -50,6 +55,39 @@ interface NeonServicesHealthPayload {
     recoveryUrl?: string | null;
     error?: string;
   };
+}
+
+interface ClinicBackupMeta {
+  id: number;
+  backupDate: string;
+  sizeBytes: number;
+  tableCounts: Record<string, number>;
+  createdAt: string;
+}
+
+interface AuditLogRow {
+  id: number;
+  staffCode: string;
+  staffName: string;
+  staffRole: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+  createdAt: string;
+}
+
+function formatIstDateTime(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
 }
 
 interface SuperAdminWorkspaceProps {
@@ -136,13 +174,26 @@ export function SuperAdminWorkspace({
   const [neonHealth, setNeonHealth] = useState<NeonServicesHealthPayload | null>(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
 
-  // UPI payment settings
+  // UPI payment settings + TV display ticker settings
   const [upiId, setUpiId] = useState('');
   const [payeeName, setPayeeName] = useState('Chaudhari Skin & Dental Care Clinic');
+  const [tvNotice, setTvNotice] = useState('');
+  const [tvNoticeMarathi, setTvNoticeMarathi] = useState('');
   const [loadingSettings, setLoadingSettings] = useState(false);
   const [savingUpi, setSavingUpi] = useState(false);
   const [upiFeedback, setUpiFeedback] = useState('');
   const [upiError, setUpiError] = useState('');
+  const [copiedLink, setCopiedLink] = useState('');
+
+  // Daily backups + audit log
+  const [backups, setBackups] = useState<ClinicBackupMeta[]>([]);
+  const [loadingBackups, setLoadingBackups] = useState(false);
+  const [runningBackup, setRunningBackup] = useState(false);
+  const [backupFeedback, setBackupFeedback] = useState('');
+  const [backupError, setBackupError] = useState('');
+  const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
+  const [loadingAudit, setLoadingAudit] = useState(false);
+  const [auditError, setAuditError] = useState('');
 
   // Add clinical template
   const [tplDept, setTplDept] = useState<Department>('skin');
@@ -179,19 +230,116 @@ export function SuperAdminWorkspace({
       });
       if (res.ok) {
         const data = (await res.json()) as {
-          settings?: { upiId?: string; payeeName?: string };
+          settings?: { upiId?: string; payeeName?: string; tvNotice?: string; tvNoticeMarathi?: string };
         };
         setUpiId(data.settings?.upiId ?? '');
         setPayeeName(data.settings?.payeeName || 'Chaudhari Skin & Dental Care Clinic');
+        setTvNotice(data.settings?.tvNotice ?? '');
+        setTvNoticeMarathi(data.settings?.tvNoticeMarathi ?? '');
       }
     } finally {
       setLoadingSettings(false);
     }
   };
 
+  const loadBackups = async () => {
+    if (!staffToken) return;
+    setLoadingBackups(true);
+    setBackupError('');
+    try {
+      const res = await fetch('/api/admin/backups', {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      const data = (await res.json()) as { backups?: ClinicBackupMeta[]; error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not load backups');
+      setBackups(data.backups ?? []);
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : 'Could not load backups');
+    } finally {
+      setLoadingBackups(false);
+    }
+  };
+
+  const loadAuditLogs = async () => {
+    if (!staffToken) return;
+    setLoadingAudit(true);
+    setAuditError('');
+    try {
+      const res = await fetch('/api/audit-logs?limit=100', {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      const data = (await res.json()) as { logs?: AuditLogRow[]; error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not load audit log');
+      setAuditLogs(data.logs ?? []);
+    } catch (err) {
+      setAuditError(err instanceof Error ? err.message : 'Could not load audit log');
+    } finally {
+      setLoadingAudit(false);
+    }
+  };
+
   useEffect(() => {
     void loadSettings();
+    void loadBackups();
+    void loadAuditLogs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staffToken]);
+
+  const handleRunBackup = async () => {
+    if (runningBackup) return;
+    setRunningBackup(true);
+    setBackupError('');
+    setBackupFeedback('');
+    try {
+      const res = await fetch('/api/admin/backups/run', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      const data = (await res.json()) as { backup?: ClinicBackupMeta; error?: string };
+      if (!res.ok || !data.backup) throw new Error(data.error || 'Backup failed');
+      setBackupFeedback(
+        `Backup saved for ${data.backup.backupDate} (${Math.round(data.backup.sizeBytes / 1024)} KB).`,
+      );
+      await loadBackups();
+      await loadAuditLogs();
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : 'Backup failed');
+    } finally {
+      setRunningBackup(false);
+    }
+  };
+
+  const handleDownloadBackup = async (date: string) => {
+    setBackupError('');
+    try {
+      const res = await fetch(`/api/admin/backups/${date}/download`, {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      if (!res.ok) throw new Error('Could not download backup');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `csdcmc-backup-${date}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : 'Could not download backup');
+    }
+  };
+
+  const copyClinicLink = async (path: string) => {
+    try {
+      const url = `${window.location.origin}${path}`;
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(path);
+      window.setTimeout(() => setCopiedLink(''), 3000);
+    } catch {
+      setUpiError('Could not copy link. Please copy it from the browser address bar.');
+    }
+  };
 
   const handleSaveUpi = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -206,18 +354,26 @@ export function SuperAdminWorkspace({
           Authorization: `Bearer ${staffToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ upiId: upiId.trim(), payeeName: payeeName.trim() }),
+        body: JSON.stringify({
+          upiId: upiId.trim(),
+          payeeName: payeeName.trim(),
+          tvNotice: tvNotice.trim(),
+          tvNoticeMarathi: tvNoticeMarathi.trim(),
+        }),
       });
       const data = (await res.json()) as {
-        settings?: { upiId?: string; payeeName?: string };
+        settings?: { upiId?: string; payeeName?: string; tvNotice?: string; tvNoticeMarathi?: string };
         error?: string;
       };
-      if (!res.ok) throw new Error(data.error || 'Could not save UPI settings');
+      if (!res.ok) throw new Error(data.error || 'Could not save settings');
       setUpiId(data.settings?.upiId ?? '');
       setPayeeName(data.settings?.payeeName || 'Chaudhari Skin & Dental Care Clinic');
-      setUpiFeedback('UPI payment details saved. Payment QR codes will use this UPI ID.');
+      setTvNotice(data.settings?.tvNotice ?? '');
+      setTvNoticeMarathi(data.settings?.tvNoticeMarathi ?? '');
+      setUpiFeedback('Settings saved. UPI QR and TV ticker will use these details.');
+      void loadAuditLogs();
     } catch (err) {
-      setUpiError(err instanceof Error ? err.message : 'Could not save UPI settings');
+      setUpiError(err instanceof Error ? err.message : 'Could not save settings');
     } finally {
       setSavingUpi(false);
     }
@@ -410,6 +566,40 @@ export function SuperAdminWorkspace({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-t border-slate-100 pt-3">
+                <div>
+                  <label htmlFor="tv-notice-en" className="block font-medium text-slate-700 mb-1">
+                    TV Ticker Message (English)
+                  </label>
+                  <input
+                    id="tv-notice-en"
+                    type="text"
+                    value={tvNotice}
+                    onChange={(e) => setTvNotice(e.target.value)}
+                    maxLength={300}
+                    placeholder="Health tip or clinic notice for the TV"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="tv-notice-mr" className="block font-medium text-slate-700 mb-1">
+                    TV Ticker Message (Marathi)
+                  </label>
+                  <input
+                    id="tv-notice-mr"
+                    type="text"
+                    value={tvNoticeMarathi}
+                    onChange={(e) => setTvNoticeMarathi(e.target.value)}
+                    maxLength={300}
+                    placeholder="टीव्हीसाठी मराठी संदेश"
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Leave empty to use the default welcome message on the TV.
+                  </p>
+                </div>
+              </div>
+
               {upiFeedback && (
                 <div className="px-3 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-800">
                   {upiFeedback}
@@ -434,6 +624,193 @@ export function SuperAdminWorkspace({
                 )}
               </div>
             </form>
+          </section>
+
+          {/* TV Display + Online Booking Links */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center">
+                <Tv className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">TV Display &amp; Online Booking Links</h2>
+                <p className="text-xs text-slate-500">
+                  Open the TV link on the waiting-room TV. Share the booking link with patients.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="border border-slate-200 rounded-xl p-3.5 space-y-2">
+                <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                  <Tv className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
+                  Waiting-Room TV Display
+                </div>
+                <code className="block px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono-tabular text-slate-700 break-all">
+                  {typeof window !== 'undefined' ? `${window.location.origin}/display` : '/display'}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void copyClinicLink('/display')}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  {copiedLink === '/display' ? 'Copied!' : 'Copy TV Link'}
+                </button>
+              </div>
+              <div className="border border-slate-200 rounded-xl p-3.5 space-y-2">
+                <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
+                  Online Appointment Booking
+                </div>
+                <code className="block px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono-tabular text-slate-700 break-all">
+                  {typeof window !== 'undefined' ? `${window.location.origin}/book` : '/book'}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void copyClinicLink('/book')}
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  {copiedLink === '/book' ? 'Copied!' : 'Copy Booking Link'}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Daily Automatic Backup */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-slate-900 text-teal-300 flex items-center justify-center">
+                  <Download className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Daily Automatic Backup</h2>
+                  <p className="text-xs text-slate-500">
+                    Clinic data is saved automatically every night at 12:00 AM (IST). Last 45 days are kept.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={runningBackup}
+                  onClick={() => void handleRunBackup()}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${runningBackup ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  {runningBackup ? 'Backing up...' : 'Back Up Now'}
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingBackups}
+                  onClick={() => void loadBackups()}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingBackups ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            <div className="text-xs text-slate-600">
+              {backups.length > 0
+                ? `Last backup: ${backups[0].backupDate} (${Math.max(1, Math.round(backups[0].sizeBytes / 1024))} KB, ${Object.values(backups[0].tableCounts ?? {}).reduce((sum, n) => sum + Number(n || 0), 0)} rows)`
+                : 'No backup saved yet. The first automatic backup runs tonight, or click Back Up Now.'}
+            </div>
+
+            {backupFeedback && (
+              <div className="px-3 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-800">
+                {backupFeedback}
+              </div>
+            )}
+            {backupError && (
+              <div className="px-3 py-2.5 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700">
+                {backupError}
+              </div>
+            )}
+
+            {backups.length > 0 && (
+              <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-64 overflow-y-auto text-xs">
+                {backups.map((b) => (
+                  <div key={b.id} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-mono-tabular font-bold text-slate-900">{b.backupDate}</span>
+                      <span className="ml-2 text-slate-500">
+                        {Math.max(1, Math.round(b.sizeBytes / 1024))} KB ·{' '}
+                        {Object.values(b.tableCounts ?? {}).reduce((sum, n) => sum + Number(n || 0), 0)} rows ·{' '}
+                        {formatIstDateTime(b.createdAt)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadBackup(b.backupDate)}
+                      className="min-h-[34px] px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      Download
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Audit Log */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-slate-900 text-indigo-300 flex items-center justify-center">
+                  <History className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Audit Log — Who Changed What</h2>
+                  <p className="text-xs text-slate-500">
+                    Every bill, patient, visit, appointment and setting change with staff name and time.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={loadingAudit}
+                onClick={() => void loadAuditLogs()}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} aria-hidden="true" />
+                Refresh
+              </button>
+            </div>
+
+            {auditError && (
+              <div className="px-3 py-2.5 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700">
+                {auditError}
+              </div>
+            )}
+
+            {auditLogs.length === 0 ? (
+              <p className="text-xs text-slate-500 py-3">
+                {loadingAudit ? 'Loading audit log...' : 'No audit entries yet.'}
+              </p>
+            ) : (
+              <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-96 overflow-y-auto text-xs">
+                {auditLogs.map((log) => (
+                  <div key={log.id} className="px-3.5 py-2.5 flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-slate-900">
+                        {log.summary}
+                      </div>
+                      <div className="text-slate-500 mt-0.5">
+                        {log.staffName} ({log.staffRole}) · {log.entityType}
+                        {log.entityId ? ` #${log.entityId}` : ''} · {log.action}
+                      </div>
+                    </div>
+                    <span className="font-mono-tabular text-slate-500 shrink-0">
+                      {formatIstDateTime(log.createdAt)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           {/* Neon Cloud Services Live Health */}

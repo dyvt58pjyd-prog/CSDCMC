@@ -1142,6 +1142,14 @@ export default function App() {
             onCheckInAppointment={checkInAppointment}
             onCancelAppointment={cancelAppointment}
             onSendAlert={sendClinicAlert}
+            onCallTv={async (payload) => {
+              const res = await staffFetch('/api/tv-call', {
+                method: 'POST',
+                body: JSON.stringify(payload),
+              });
+              const data = (await res.json()) as { error?: string };
+              if (!res.ok) throw new Error(data.error || 'Failed to call token on TV');
+            }}
             onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
             onOpenPrintReceipt={(visit, invoice) =>
               setPrintState({ mode: 'receipt', visit, invoice })

@@ -35,6 +35,7 @@ import type {
 import {
   SKIN_BODY_REGIONS,
   SKIN_MORPHOLOGIES,
+  applyRxBundle,
   calculateInvoiceTotals,
   computeFollowUpDate,
   filterPatientsForDepartment,
@@ -318,6 +319,29 @@ export function DoctorWorkspace({
       ) ?? null
     );
   }, [patientHistoryVisits, selectedVisit, isDental]);
+
+  // Most recent past visit that has a saved prescription (for one-click reuse).
+  const lastPrescriptionVisit = useMemo(() => {
+    if (!selectedVisit) return null;
+    return (
+      patientHistoryVisits.find(
+        (hv) => hv.id !== selectedVisit.id && (hv.prescriptions?.length ?? 0) > 0,
+      ) ?? null
+    );
+  }, [patientHistoryVisits, selectedVisit]);
+
+  const applyPastPrescription = (
+    visit: Omit<VisitRecord, 'patient'> | VisitRecord,
+    closeHistory = false,
+  ) => {
+    const items = visit.prescriptions ?? [];
+    if (items.length === 0) return;
+    setPrescriptions((prev) => applyRxBundle(prev, items));
+    if (closeHistory) setShowHistoryModal(false);
+    setToast(
+      `Copied ${items.length} medicine${items.length === 1 ? '' : 's'} from the ${visit.visitDate} prescription.`,
+    );
+  };
 
   const deptTemplates = useMemo(
     () => templates.filter((t) => t.department === dept),
@@ -1094,14 +1118,27 @@ export function DoctorWorkspace({
                     <span className="text-xs font-bold text-slate-900">
                       Prescriptions (Rx)
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleGenerateAiCareSheet()}
-                      className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
-                      AI Care Sheet
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {lastPrescriptionVisit && (
+                        <button
+                          type="button"
+                          onClick={() => applyPastPrescription(lastPrescriptionVisit)}
+                          className="min-h-[34px] px-3 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          title={`Copy medicines from ${lastPrescriptionVisit.visitDate} prescription`}
+                        >
+                          <History className="w-3.5 h-3.5" aria-hidden="true" />
+                          Use Last Prescription ({lastPrescriptionVisit.visitDate})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleGenerateAiCareSheet()}
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
+                        AI Care Sheet
+                      </button>
+                    </div>
                   </div>
 
                   {prescriptions.length > 0 && (
@@ -1374,6 +1411,17 @@ export function DoctorWorkspace({
                         {getDoctorShortName(hv.doctorCode)}
                       </span>
                       <div className="flex items-center gap-1.5">
+                        {hv.id !== selectedVisit.id && (hv.prescriptions?.length ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => applyPastPrescription(hv, true)}
+                            className="px-2.5 py-1 rounded-lg border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-900 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            title={`Copy ${hv.prescriptions.length} medicine(s) into current prescription`}
+                          >
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                            Use Rx
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -1401,6 +1449,12 @@ export function DoctorWorkspace({
                     {hv.diagnosis.length > 0 && (
                       <div>
                         <strong>Diagnosis:</strong> {hv.diagnosis.join(', ')}
+                      </div>
+                    )}
+                    {(hv.prescriptions?.length ?? 0) > 0 && (
+                      <div className="text-slate-600">
+                        <strong>Rx:</strong>{' '}
+                        {hv.prescriptions.map((rx) => rx.medicine).join(', ')}
                       </div>
                     )}
                     {(hv.clinicalFindings?.odontogramSummary?.length ?? 0) > 0 && (

@@ -12,6 +12,7 @@ import { ensureClinicSeeded } from './db/seedData.ts';
 import {
   acknowledgeClinicAlert,
   createAppointment,
+  createAuditLog,
   createClinicAlert,
   createClinicalTemplate,
   createPatient,
@@ -19,13 +20,16 @@ import {
   createVisitCheckIn,
   deleteClinicalTemplate,
   deletePatientAttachment,
+  getClinicBackupByDate,
   getClinicSettings,
   getPatientAttachment,
   getPatientFullRecord,
   getStaffProfileByCode,
   getVisitById,
   listAppointments,
+  listAuditLogs,
   listClinicAlerts,
+  listClinicBackups,
   listClinicalTemplates,
   listInvoices,
   listPatientAttachments,
@@ -33,6 +37,7 @@ import {
   listPublicStaffProfiles,
   listTodayVisitsForDisplay,
   listVisits,
+  runClinicBackup,
   saveClinicSettings,
   settleInvoicePayment,
   updateAppointmentStatus,
@@ -48,7 +53,7 @@ import {
   isPatientStorageConfigured,
   putPatientFile,
 } from './services/storage.ts';
-import { canStaffManageVisit, getTodayYmd } from './utils/clinicLogic.ts';
+import { canStaffManageVisit, CLINIC_TIME_SLOTS, formatToken, getTodayYmd } from './utils/clinicLogic.ts';
 import {
   generatePatientCareSheet,
   getNeonServicesHealth,
@@ -103,6 +108,34 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
 
   const broadcastEvent = options.broadcastEvent ?? (() => {});
   const supportsWs = Boolean(options.supportsWs);
+
+  const DEFAULT_TV_NOTICE_EN =
+    'Welcome to Chaudhari Skin & Dental Care Clinic. Please keep your token ready and wait near the reception.';
+  const DEFAULT_TV_NOTICE_MR =
+    'चौधरी स्किन अँड डेंटल केअर क्लिनिकमध्ये आपले स्वागत आहे. कृपया तुमचे टोकन तयार ठेवा आणि रिसेप्शनजवळ थांबा.';
+
+  // Write an audit trail entry (never breaks the main action).
+  const logAudit = async (
+    staff: { code: string; name: string; role: string; department: string } | null | undefined,
+    action: string,
+    entityType: string,
+    entityId: string | number,
+    summary: string,
+  ): Promise<void> => {
+    try {
+      await createAuditLog({
+        staffCode: staff?.code ?? 'system',
+        staffName: staff?.name ?? 'System',
+        staffRole: staff?.role ?? 'system',
+        action,
+        entityType,
+        entityId: String(entityId ?? ''),
+        summary,
+      });
+    } catch {
+      // Audit must not break clinic workflows.
+    }
+  };
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({
@@ -165,6 +198,19 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         role: profile.role,
         department: profile.department,
       });
+
+      await logAudit(
+        {
+          code: profile.code,
+          name: profile.name,
+          role: profile.role,
+          department: profile.department,
+        },
+        'login',
+        'staff',
+        profile.code,
+        `${profile.name} signed in with PIN.`,
+      );
 
       res.json({
         staffToken,
@@ -355,6 +401,17 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         }
 
         broadcastEvent('staff:updated', updated);
+        const staffChanges: string[] = [];
+        if (newPin) staffChanges.push('PIN changed');
+        if (typeof defaultFee === 'number') staffChanges.push(`fee set to ₹${updated.defaultFee}`);
+        if (typeof isActive === 'boolean') staffChanges.push(isActive ? 'activated' : 'deactivated');
+        await logAudit(
+          req.staff,
+          'update',
+          'staff',
+          targetCode,
+          `Updated ${updated.name} (${targetCode}): ${staffChanges.join(', ') || 'no changes'}.`,
+        );
         res.json({ staff: updated });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to update staff profile';
@@ -442,6 +499,15 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         medicalHistory: body.medicalHistory,
       });
       broadcastEvent(reusedExisting ? 'patient:updated' : 'patient:created', patient);
+      await logAudit(
+        req.staff,
+        reusedExisting ? 'update' : 'create',
+        'patient',
+        patient.id,
+        reusedExisting
+          ? `Existing patient ${patient.fullName} (${patient.uhid}) matched for new registration.`
+          : `Registered new patient ${patient.fullName} (${patient.uhid}).`,
+      );
       res.status(reusedExisting ? 200 : 201).json({ patient, reusedExisting });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to register patient';
@@ -473,6 +539,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
         broadcastEvent('patient:updated', updated);
+        await logAudit(
+          req.staff,
+          'update',
+          'patient',
+          updated.id,
+          `Updated patient ${updated.fullName} (${updated.uhid}): ${Object.keys(body).join(', ') || 'no fields'}.`,
+        );
         res.json({ patient: updated });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to update patient';
@@ -534,8 +607,19 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
               : doctor.defaultFee,
           notes: body.notes,
         });
+        if (!visit) {
+          res.status(500).json({ error: 'Failed to check in patient' });
+          return;
+        }
 
         broadcastEvent('visit:created', visit);
+        await logAudit(
+          req.staff,
+          'create',
+          'visit',
+          visit.id,
+          `Checked in token ${formatToken(visit.department, visit.tokenNumber)} for ${visit.patient.fullName} (${visit.doctorCode}, fee ₹${visit.consultationFee}).`,
+        );
         res.status(201).json({ visit });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to check in patient';
@@ -580,8 +664,19 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           consultationFee: targetDoctor.defaultFee,
           notes: `Referred by ${req.staff?.name ?? sourceVisit.doctorCode}`,
         });
+        if (!referralVisit) {
+          res.status(500).json({ error: 'Failed to create referral' });
+          return;
+        }
 
         broadcastEvent('visit:created', referralVisit);
+        await logAudit(
+          req.staff,
+          'create',
+          'visit',
+          referralVisit.id,
+          `Referred ${referralVisit.patient.fullName} to ${body.targetDepartment} (${targetDoctor.code}), token ${formatToken(referralVisit.department, referralVisit.tokenNumber)}.`,
+        );
         res.status(201).json({ visit: referralVisit });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to create referral';
@@ -676,6 +771,11 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           notes: body.notes,
         });
 
+        if (!updatedVisit) {
+          res.status(404).json({ error: 'Visit not found' });
+          return;
+        }
+
         let createdOrUpdatedInvoice = null;
         if (body.sendToBilling || targetStatus === 'billing_pending') {
           createdOrUpdatedInvoice = await upsertInvoiceForVisit(visitId);
@@ -685,6 +785,35 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         }
 
         broadcastEvent('visit:updated', updatedVisit);
+        const changed: string[] = [];
+        if (existing.status !== updatedVisit.status) {
+          changed.push(`status ${existing.status} → ${updatedVisit.status}`);
+        }
+        if (body.diagnosis) {
+          changed.push(`diagnosis: ${updatedVisit.diagnosis.join(', ') || 'none'}`);
+        }
+        if (body.prescriptions) {
+          changed.push(`Rx ${updatedVisit.prescriptions.length} item(s)`);
+        }
+        if (body.procedures) {
+          changed.push(`procedures ${updatedVisit.procedures.length}`);
+        }
+        if (
+          body.consultationFee !== undefined &&
+          existing.consultationFee !== updatedVisit.consultationFee
+        ) {
+          changed.push(`fee ₹${existing.consultationFee} → ₹${updatedVisit.consultationFee}`);
+        }
+        if (existing.doctorCode !== updatedVisit.doctorCode) {
+          changed.push(`doctor ${existing.doctorCode} → ${updatedVisit.doctorCode}`);
+        }
+        await logAudit(
+          req.staff,
+          body.sendToBilling ? 'send_to_billing' : 'update',
+          'visit',
+          visitId,
+          `Token ${formatToken(updatedVisit.department, updatedVisit.tokenNumber)} (${updatedVisit.patient.fullName}): ${changed.join('; ') || 'consultation saved'}.`,
+        );
         res.json({ visit: updatedVisit, invoice: createdOrUpdatedInvoice });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to update consultation';
@@ -726,6 +855,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           reason: body.reason,
         });
         broadcastEvent('appointment:created', created);
+        await logAudit(
+          req.staff,
+          'create',
+          'appointment',
+          created?.id ?? '',
+          `Booked appointment for ${created?.patient?.fullName ?? `patient #${body.patientId}`} on ${body.appointmentDate} ${body.timeSlot} (${body.department}, ${body.doctorCode}).`,
+        );
         res.status(201).json({ appointment: created });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to book appointment';
@@ -754,8 +890,19 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           chiefComplaints: updatedAppt.reason ? [updatedAppt.reason] : [],
           consultationFee: doctor?.defaultFee ?? 300,
         });
+        if (!visit) {
+          res.status(500).json({ error: 'Failed to check in appointment' });
+          return;
+        }
         broadcastEvent('appointment:updated', updatedAppt);
         broadcastEvent('visit:created', visit);
+        await logAudit(
+          req.staff,
+          'update',
+          'appointment',
+          updatedAppt.id,
+          `Checked in appointment for ${updatedAppt.patient?.fullName ?? `patient #${updatedAppt.patientId}`}, token ${formatToken(visit.department, visit.tokenNumber)}.`,
+        );
         res.json({ appointment: updatedAppt, visit });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to check in appointment';
@@ -781,6 +928,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
         broadcastEvent('appointment:updated', updated);
+        await logAudit(
+          req.staff,
+          'update',
+          'appointment',
+          updated.id,
+          `Appointment for ${updated.patient?.fullName ?? `patient #${updated.patientId}`} marked ${status}.`,
+        );
         res.json({ appointment: updated });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to update appointment';
@@ -834,6 +988,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         if (updatedVisit) {
           broadcastEvent('visit:updated', updatedVisit);
         }
+        await logAudit(
+          req.staff,
+          'payment',
+          'invoice',
+          updatedInvoice.id,
+          `Invoice ${updatedInvoice.invoiceNumber} (${updatedInvoice.patient.fullName}): ₹${updatedInvoice.paidAmount} paid by ${updatedInvoice.paymentMode}, discount ₹${updatedInvoice.discount}, total ₹${updatedInvoice.total}, status ${updatedInvoice.status}.`,
+        );
         res.json({ invoice: updatedInvoice, visit: updatedVisit });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to settle payment';
@@ -871,6 +1032,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           defaultFee: body.defaultFee,
         });
         broadcastEvent('template:updated', created);
+        await logAudit(
+          req.staff,
+          'create',
+          'template',
+          created.id,
+          `Added clinical template "${created.title}" (${created.department}, ${created.category}).`,
+        );
         res.status(201).json({ template: created });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to create template';
@@ -895,6 +1063,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         }
         const result = await deleteClinicalTemplate(id);
         broadcastEvent('template:updated', result);
+        await logAudit(req.staff, 'delete', 'template', id, `Deleted clinical template #${id}.`);
         res.json(result);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to delete template';
@@ -1061,17 +1230,21 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
   // Public waiting-room token display (no patient personal data)
   app.get('/api/public/token-display', async (_req: Request, res: Response) => {
     try {
-      const [staff, todayVisits] = await Promise.all([
+      const [staff, todayVisits, settings] = await Promise.all([
         listPublicStaffProfiles(),
         listTodayVisitsForDisplay(),
+        getClinicSettings(),
       ]);
+      const today = getTodayYmd();
       const doctors = staff
         .filter((s) => s.role === 'doctor' && s.isActive)
         .map((doc) => {
           const docVisits = todayVisits.filter((v) => v.doctorCode === doc.code);
           const current = docVisits.find((v) => v.status === 'in_consultation') ?? null;
-          const waiting = docVisits.filter((v) => v.status === 'waiting').slice(0, 6);
+          const allWaiting = docVisits.filter((v) => v.status === 'waiting');
+          const waiting = allWaiting.slice(0, 6);
           const firstName = (current?.patientName ?? '').trim().split(/\s+/)[0] || null;
+          const waitingCount = allWaiting.length;
           return {
             code: doc.code,
             name: doc.name,
@@ -1080,16 +1253,34 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             currentToken: current?.tokenNumber ?? null,
             currentPatientName: firstName,
             waitingTokens: waiting.map((v) => v.tokenNumber),
+            waitingCount,
+            estimatedWaitMinutes: waitingCount * 10,
           };
         });
+
+      let announcement: Record<string, unknown> | null = null;
+      try {
+        const parsed = settings['tvCall'] ? (JSON.parse(settings['tvCall']) as Record<string, unknown>) : null;
+        if (parsed && parsed.date === today) {
+          announcement = parsed;
+        }
+      } catch {
+        announcement = null;
+      }
+
       res.json({
         clinic: {
           name: 'Chaudhari Skin and Dental Care Multispeciality Clinic',
           location: 'Khamgaon, Maharashtra',
         },
-        today: getTodayYmd(),
+        today,
         generatedAt: new Date().toISOString(),
         doctors,
+        announcement,
+        ticker: {
+          english: settings['tvNotice']?.trim() || DEFAULT_TV_NOTICE_EN,
+          marathi: settings['tvNoticeMarathi']?.trim() || DEFAULT_TV_NOTICE_MR,
+        },
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to load token display';
@@ -1119,6 +1310,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         settings: {
           upiId: settings['upiId'] ?? '',
           payeeName: settings['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
+          tvNotice: settings['tvNotice'] ?? '',
+          tvNoticeMarathi: settings['tvNoticeMarathi'] ?? '',
         },
       });
     } catch (error) {
@@ -1133,22 +1326,75 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         res.status(403).json({ error: 'Super Admin access required.' });
         return;
       }
-      const body = req.body as { upiId?: string; payeeName?: string };
-      const upiId = (body.upiId ?? '').trim();
-      const payeeName = (body.payeeName ?? '').trim() || 'Chaudhari Skin & Dental Care Clinic';
-      if (upiId && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,}$/.test(upiId)) {
-        res.status(400).json({ error: 'Enter a valid UPI ID, for example clinic@upi.' });
+      const body = req.body as {
+        upiId?: string;
+        payeeName?: string;
+        tvNotice?: string;
+        tvNoticeMarathi?: string;
+      };
+      const current = await getClinicSettings();
+      const updates: Record<string, string> = {};
+
+      if (body.upiId !== undefined) {
+        const upiId = body.upiId.trim();
+        if (upiId && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,}$/.test(upiId)) {
+          res.status(400).json({ error: 'Enter a valid UPI ID, for example clinic@upi.' });
+          return;
+        }
+        updates['upiId'] = upiId;
+      }
+      if (body.payeeName !== undefined) {
+        const payeeName =
+          body.payeeName.trim() || 'Chaudhari Skin & Dental Care Clinic';
+        if (payeeName.length > 80) {
+          res.status(400).json({ error: 'Payee name must be 80 characters or less.' });
+          return;
+        }
+        updates['payeeName'] = payeeName;
+      }
+      if (body.tvNotice !== undefined) {
+        const tvNotice = body.tvNotice.trim();
+        if (tvNotice.length > 300) {
+          res.status(400).json({ error: 'TV notice must be 300 characters or less.' });
+          return;
+        }
+        updates['tvNotice'] = tvNotice;
+      }
+      if (body.tvNoticeMarathi !== undefined) {
+        const tvNoticeMarathi = body.tvNoticeMarathi.trim();
+        if (tvNoticeMarathi.length > 300) {
+          res.status(400).json({ error: 'TV Marathi notice must be 300 characters or less.' });
+          return;
+        }
+        updates['tvNoticeMarathi'] = tvNoticeMarathi;
+      }
+      if (Object.keys(updates).length === 0) {
+        res.json({
+          settings: {
+            upiId: current['upiId'] ?? '',
+            payeeName: current['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
+            tvNotice: current['tvNotice'] ?? '',
+            tvNoticeMarathi: current['tvNoticeMarathi'] ?? '',
+          },
+        });
         return;
       }
-      if (payeeName.length > 80) {
-        res.status(400).json({ error: 'Payee name must be 80 characters or less.' });
-        return;
-      }
-      const saved = await saveClinicSettings({ upiId, payeeName });
+      const saved = await saveClinicSettings(updates);
+      await logAudit(
+        req.staff,
+        'update',
+        'settings',
+        Object.keys(updates).join(','),
+        `Updated clinic settings: ${Object.keys(updates)
+          .map((k) => (k === 'upiId' || k === 'payeeName' ? k : `${k} text`))
+          .join(', ')}.`,
+      );
       res.json({
         settings: {
           upiId: saved['upiId'] ?? '',
-          payeeName: saved['payeeName'] ?? payeeName,
+          payeeName: saved['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
+          tvNotice: saved['tvNotice'] ?? '',
+          tvNoticeMarathi: saved['tvNoticeMarathi'] ?? '',
         },
       });
     } catch (error) {
@@ -1261,6 +1507,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           uploadedBy: req.staff?.name ?? req.staff?.code ?? '',
         });
         const url = await getPatientFileSignedUrl(storageKey).catch(() => null);
+        await logAudit(
+          req.staff,
+          'create',
+          'attachment',
+          row.id,
+          `Uploaded ${category} file "${fileName}" (${Math.round(buffer.length / 1024)} KB) for patient #${patientId}.`,
+        );
         res.status(201).json({
           attachment: {
             id: row.id,
@@ -1304,6 +1557,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           }
         }
         await deletePatientAttachment(id);
+        await logAudit(
+          req.staff,
+          'delete',
+          'attachment',
+          id,
+          `Deleted attachment "${row.fileName}" for patient #${row.patientId}.`,
+        );
         res.json({ deletedId: id });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to delete attachment';
@@ -1311,6 +1571,314 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       }
     },
   );
+
+  // Reception calls a token on the TV display (TV shows banner + speaks Marathi phrase).
+  app.post('/api/tv-call', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+    try {
+      const body = req.body as {
+        tokenNumber?: number;
+        department?: string;
+        doctorCode?: string;
+        patientName?: string;
+      };
+      const tokenNumber = Number(body.tokenNumber);
+      const department = body.department === 'dental' ? 'dental' : body.department === 'skin' ? 'skin' : null;
+      if (!Number.isInteger(tokenNumber) || tokenNumber <= 0 || !department) {
+        res.status(400).json({ error: 'Valid token number and department are required.' });
+        return;
+      }
+      const staffList = await listPublicStaffProfiles();
+      const doctors = staffList.filter((s) => s.role === 'doctor' && s.isActive);
+      let doctor = body.doctorCode ? doctors.find((d) => d.code === body.doctorCode) : undefined;
+      if (!doctor) {
+        doctor = doctors.find((d) => d.department === department);
+      }
+      const doctorIndex = doctor ? doctors.findIndex((d) => d.code === doctor.code) : -1;
+      const cabinNumber = doctorIndex >= 0 ? doctorIndex + 1 : 1;
+      const tokenLabel = formatToken(department, tokenNumber);
+      const spokenPrefix = department === 'skin' ? 'एस' : 'डी';
+      const call = {
+        id: `${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        date: getTodayYmd(),
+        tokenNumber,
+        tokenLabel,
+        department,
+        doctorCode: doctor?.code ?? '',
+        doctorName: doctor?.name ?? '',
+        cabinNumber,
+        englishText: `Token ${tokenLabel}, please go to Cabin ${cabinNumber}.`,
+        marathiText: `टोकन ${spokenPrefix} ${tokenNumber}, कृपया केबिन क्रमांक ${cabinNumber} मध्ये जा.`,
+        calledAt: new Date().toISOString(),
+        calledBy: req.staff?.name ?? '',
+      };
+      await saveClinicSettings({ tvCall: JSON.stringify(call) });
+      broadcastEvent('tv:call', call);
+      await logAudit(
+        req.staff,
+        'call',
+        'visit',
+        call.tokenLabel,
+        `Called token ${call.tokenLabel}${body.patientName ? ` (${body.patientName})` : ''} on TV for Cabin ${cabinNumber}${
+          doctor ? ` (${doctor.name})` : ''
+        }.`,
+      );
+      res.status(201).json({ call });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to call token on TV';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Public online appointment booking options (doctors + time slots, no private data)
+  app.get('/api/public/booking-options', async (_req: Request, res: Response) => {
+    try {
+      const staff = await listPublicStaffProfiles();
+      const doctors = staff
+        .filter((s) => s.role === 'doctor' && s.isActive)
+        .map((d) => ({
+          code: d.code,
+          name: d.name,
+          credentials: d.credentials,
+          department: d.department,
+        }));
+      res.json({
+        clinic: {
+          name: 'Chaudhari Skin and Dental Care Multispeciality Clinic',
+          location: 'Khamgaon, Maharashtra',
+        },
+        today: getTodayYmd(),
+        timeSlots: [...CLINIC_TIME_SLOTS],
+        doctors,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load booking options';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Public online appointment booking (creates or reuses patient, books appointment)
+  app.post('/api/public/appointments', async (req: Request, res: Response) => {
+    try {
+      const body = req.body as {
+        fullName?: string;
+        age?: number | string;
+        gender?: string;
+        phone?: string;
+        city?: string;
+        department?: string;
+        doctorCode?: string;
+        appointmentDate?: string;
+        timeSlot?: string;
+        reason?: string;
+      };
+      const fullName = (body.fullName ?? '').trim();
+      const phone = (body.phone ?? '').trim();
+      const age = Number(body.age);
+      const gender = ['Female', 'Male', 'Other'].includes(body.gender ?? '')
+        ? (body.gender as string)
+        : 'Other';
+      const department =
+        body.department === 'dental' ? 'dental' : body.department === 'skin' ? 'skin' : null;
+      const doctorCode = (body.doctorCode ?? '').trim();
+      const appointmentDate = (body.appointmentDate ?? '').trim();
+      const timeSlot = (body.timeSlot ?? '').trim();
+
+      if (!fullName || fullName.length > 100) {
+        res.status(400).json({ error: 'Please enter the patient full name.' });
+        return;
+      }
+      if (!/^\d{10}$/.test(phone.replace(/\D/g, '').slice(-10)) || phone.replace(/\D/g, '').length < 10) {
+        res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+        return;
+      }
+      if (!Number.isFinite(age) || age < 0 || age > 120) {
+        res.status(400).json({ error: 'Please enter a valid age.' });
+        return;
+      }
+      if (!department || !doctorCode) {
+        res.status(400).json({ error: 'Please select section and doctor.' });
+        return;
+      }
+      const doctor = await getStaffProfileByCode(doctorCode);
+      if (!doctor || !doctor.isActive || doctor.role !== 'doctor' || doctor.department !== department) {
+        res.status(400).json({ error: 'Selected doctor is not available for this section.' });
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(appointmentDate) || appointmentDate < getTodayYmd()) {
+        res.status(400).json({ error: 'Please select today or a future date.' });
+        return;
+      }
+      if (!(CLINIC_TIME_SLOTS as readonly string[]).includes(timeSlot)) {
+        res.status(400).json({ error: 'Please select a clinic time slot.' });
+        return;
+      }
+
+      const { patient, reusedExisting } = await createPatient({
+        fullName,
+        age: Math.round(age),
+        gender,
+        phone,
+        city: (body.city ?? '').trim() || 'Khamgaon',
+      });
+      broadcastEvent(reusedExisting ? 'patient:updated' : 'patient:created', patient);
+
+      const created = await createAppointment({
+        patientId: patient.id,
+        department,
+        doctorCode: doctor.code,
+        appointmentDate,
+        timeSlot,
+        reason: `Online booking${body.reason?.trim() ? `: ${body.reason.trim().slice(0, 160)}` : ''}`,
+      });
+      if (created) {
+        broadcastEvent('appointment:created', created);
+      }
+      await logAudit(
+        { code: 'online_booking', name: 'Online Booking', role: 'system', department: 'public' },
+        'create',
+        'appointment',
+        created?.id ?? '',
+        `Online booking: ${patient.fullName} (${patient.uhid}) on ${appointmentDate} ${timeSlot} with ${doctor.name} (${department}).`,
+      );
+      res.status(201).json({
+        appointment: created
+          ? {
+              id: created.id,
+              department: created.department,
+              doctorCode: created.doctorCode,
+              appointmentDate: created.appointmentDate,
+              timeSlot: created.timeSlot,
+              status: created.status,
+            }
+          : null,
+        patient: { fullName: patient.fullName, uhid: patient.uhid },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to book appointment';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Audit log viewer (Super Admin only)
+  app.get('/api/audit-logs', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+    try {
+      if (req.staff?.role !== 'super_admin') {
+        res.status(403).json({ error: 'Super Admin access required.' });
+        return;
+      }
+      const rawLimit = Number(req.query['limit'] ?? 100);
+      const limit = Number.isFinite(rawLimit) ? Math.min(300, Math.max(1, Math.round(rawLimit))) : 100;
+      const logs = await listAuditLogs(limit);
+      res.json({ logs });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load audit logs';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Daily backups (Super Admin manual control + download)
+  app.get('/api/admin/backups', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+    try {
+      if (req.staff?.role !== 'super_admin') {
+        res.status(403).json({ error: 'Super Admin access required.' });
+        return;
+      }
+      const backups = await listClinicBackups();
+      res.json({ backups, today: getTodayYmd() });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to load backups';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/admin/backups/run', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+    try {
+      if (req.staff?.role !== 'super_admin') {
+        res.status(403).json({ error: 'Super Admin access required.' });
+        return;
+      }
+      const backup = await runClinicBackup();
+      const totalRows = Object.values(backup.tableCounts ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
+      await logAudit(
+        req.staff,
+        'create',
+        'backup',
+        backup.backupDate,
+        `Clinic backup saved for ${backup.backupDate} (${totalRows} rows, ${Math.round(backup.sizeBytes / 1024)} KB).`,
+      );
+      res.status(201).json({ backup });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Backup failed';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.get(
+    '/api/admin/backups/:date/download',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        if (req.staff?.role !== 'super_admin') {
+          res.status(403).json({ error: 'Super Admin access required.' });
+          return;
+        }
+        const date = String(req.params['date'] || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          res.status(400).json({ error: 'Invalid backup date.' });
+          return;
+        }
+        const row = await getClinicBackupByDate(date);
+        if (!row) {
+          res.status(404).json({ error: 'Backup not found for this date.' });
+          return;
+        }
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="csdcmc-backup-${date}.json"`,
+        );
+        res.send(row.payload);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to download backup';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  // Automatic daily backup endpoint (Vercel Cron, daily at 12:00 AM IST = 18:30 UTC)
+  app.get('/api/cron/backup', async (req: Request, res: Response) => {
+    try {
+      const secret = process.env['CRON_SECRET']?.trim();
+      const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+      const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      const isVercelCron = typeof req.headers['x-vercel-cron'] !== 'undefined';
+      let allowed = false;
+      if (secret) {
+        allowed = bearer === secret;
+      } else if (isVercelCron) {
+        allowed = true;
+      } else if (bearer) {
+        allowed = verifyStaffToken(bearer)?.role === 'super_admin';
+      }
+      if (!allowed) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const backup = await runClinicBackup();
+      const totalRows = Object.values(backup.tableCounts ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
+      await logAudit(
+        null,
+        'create',
+        'backup',
+        backup.backupDate,
+        `Automatic daily backup saved for ${backup.backupDate} (${totalRows} rows, ${Math.round(backup.sizeBytes / 1024)} KB).`,
+      );
+      res.json({ ok: true, backup });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Automatic backup failed';
+      res.status(500).json({ error: message });
+    }
+  });
 
   return app;
 }

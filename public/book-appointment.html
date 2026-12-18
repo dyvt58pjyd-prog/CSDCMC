@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Book Appointment — Chaudhari Skin &amp; Dental Care Clinic</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: #f1f5f9;
+    color: #0f172a;
+    font-family: Arial, Helvetica, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 16px 14px 40px 14px; }
+  .header { text-align: center; padding: 8px 0 14px 0; }
+  .eyebrow { color: #0f766e; font-size: 12px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; }
+  h1 { margin: 4px 0; font-size: 22px; }
+  .loc { color: #64748b; font-size: 13px; margin: 0; }
+  .card {
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    padding: 16px;
+  }
+  .row { margin-bottom: 12px; }
+  label { display: block; font-size: 13px; font-weight: bold; color: #334155; margin-bottom: 5px; }
+  input, select, textarea {
+    width: 100%;
+    min-height: 46px;
+    padding: 10px 12px;
+    font-size: 16px;
+    font-family: inherit;
+    color: #0f172a;
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: #0f766e; box-shadow: 0 0 0 2px #99f6e4; }
+  .grid2 { display: block; }
+  .grid2 .row { width: 48.5%; float: left; margin-right: 3%; }
+  .grid2 .row.last { margin-right: 0; }
+  .clear { clear: both; }
+  button.submit {
+    width: 100%;
+    min-height: 52px;
+    margin-top: 6px;
+    padding: 12px;
+    font-size: 16px;
+    font-weight: bold;
+    color: #ffffff;
+    background-color: #0f766e;
+    border: none;
+    border-radius: 14px;
+    cursor: pointer;
+  }
+  button.submit:disabled { background-color: #94a3b8; }
+  .error {
+    display: none;
+    margin-top: 12px;
+    padding: 12px;
+    font-size: 14px;
+    font-weight: bold;
+    color: #b91c1c;
+    background-color: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 12px;
+  }
+  .success {
+    display: none;
+    background-color: #ecfdf5;
+    border: 2px solid #10b981;
+    border-radius: 18px;
+    padding: 18px;
+    text-align: center;
+  }
+  .success h2 { margin: 0 0 6px 0; font-size: 20px; color: #065f46; }
+  .success .big {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 22px;
+    font-weight: bold;
+    color: #0f172a;
+    margin: 10px 0;
+  }
+  .success p { font-size: 14px; color: #334155; margin: 6px 0; line-height: 1.45; }
+  .btn-link {
+    display: inline-block;
+    margin-top: 14px;
+    padding: 12px 18px;
+    font-size: 15px;
+    font-weight: bold;
+    color: #ffffff;
+    background-color: #0f172a;
+    border-radius: 12px;
+    text-decoration: none;
+  }
+  .tip { margin-top: 12px; font-size: 12px; color: #64748b; text-align: center; line-height: 1.5; }
+  @media (max-width: 420px) {
+    .grid2 .row { width: 100%; float: none; margin-right: 0; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="eyebrow">Online Appointment Booking</div>
+      <h1 id="clinicName">Chaudhari Skin &amp; Dental Care Clinic</h1>
+      <p class="loc" id="clinicLoc">Khamgaon, Maharashtra</p>
+    </div>
+
+    <div class="card" id="formCard">
+      <form id="bookForm">
+        <div class="row">
+          <label for="fullName">Patient Full Name</label>
+          <input id="fullName" type="text" required maxlength="100" placeholder="e.g. Rohan Patil" autocomplete="name">
+        </div>
+
+        <div class="grid2">
+          <div class="row">
+            <label for="phone">Mobile Number</label>
+            <input id="phone" type="tel" required inputmode="numeric" maxlength="10" placeholder="10-digit mobile">
+          </div>
+          <div class="row last">
+            <label for="age">Age</label>
+            <input id="age" type="number" required min="0" max="120" placeholder="e.g. 32">
+          </div>
+          <div class="clear"></div>
+        </div>
+
+        <div class="grid2">
+          <div class="row">
+            <label for="gender">Gender</label>
+            <select id="gender">
+              <option value="Female">Female</option>
+              <option value="Male">Male</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="row last">
+            <label for="city">City / Village</label>
+            <input id="city" type="text" maxlength="60" placeholder="e.g. Khamgaon" value="Khamgaon">
+          </div>
+          <div class="clear"></div>
+        </div>
+
+        <div class="row">
+          <label for="department">Clinic Section</label>
+          <select id="department">
+            <option value="skin">Skin Section</option>
+            <option value="dental">Dental Section</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="doctor">Select Doctor</label>
+          <select id="doctor" required>
+            <option value="">Loading doctors...</option>
+          </select>
+        </div>
+
+        <div class="grid2">
+          <div class="row">
+            <label for="appointmentDate">Appointment Date</label>
+            <input id="appointmentDate" type="date" required>
+          </div>
+          <div class="row last">
+            <label for="timeSlot">Time Slot</label>
+            <select id="timeSlot" required></select>
+          </div>
+          <div class="clear"></div>
+        </div>
+
+        <div class="row">
+          <label for="reason">Reason / Health Problem (optional)</label>
+          <textarea id="reason" rows="2" maxlength="160" placeholder="e.g. Skin allergy since 3 days"></textarea>
+        </div>
+
+        <button type="submit" class="submit" id="submitBtn">Book Appointment</button>
+        <div class="error" id="errorBox"></div>
+      </form>
+    </div>
+
+    <div class="success" id="successBox">
+      <h2>Appointment Booked!</h2>
+      <div class="big" id="successToken"></div>
+      <p id="successDetails"></p>
+      <p>Please arrive 10 minutes before the time slot and show this booking at the reception desk.</p>
+      <a href="/book" class="btn-link">Book Another Appointment</a>
+    </div>
+
+    <p class="tip">Your booking will appear at the clinic reception automatically.<br>For urgent problems, please visit the clinic directly.</p>
+  </div>
+
+<script>
+(function () {
+  var form = document.getElementById('bookForm');
+  var formCard = document.getElementById('formCard');
+  var successBox = document.getElementById('successBox');
+  var errorBox = document.getElementById('errorBox');
+  var deptEl = document.getElementById('department');
+  var doctorEl = document.getElementById('doctor');
+  var slotEl = document.getElementById('timeSlot');
+  var dateEl = document.getElementById('appointmentDate');
+  var submitBtn = document.getElementById('submitBtn');
+  var options = null;
+
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function showError(msg) {
+    errorBox.style.display = 'block';
+    errorBox.textContent = msg;
+  }
+
+  function hideError() {
+    errorBox.style.display = 'none';
+    errorBox.textContent = '';
+  }
+
+  function renderDoctors() {
+    if (!options) { return; }
+    var dept = deptEl.value;
+    var docs = (options.doctors || []).filter(function (d) { return d.department === dept; });
+    var html = '';
+    if (docs.length === 0) {
+      html = '<option value="">No doctor available</option>';
+    } else {
+      for (var i = 0; i < docs.length; i++) {
+        html += '<option value="' + esc(docs[i].code) + '">' + esc(docs[i].name) +
+          (docs[i].credentials ? ' (' + esc(docs[i].credentials) + ')' : '') + '</option>';
+      }
+    }
+    doctorEl.innerHTML = html;
+  }
+
+  function renderSlots() {
+    if (!options) { return; }
+    var html = '';
+    var slots = options.timeSlots || [];
+    for (var i = 0; i < slots.length; i++) {
+      html += '<option value="' + esc(slots[i]) + '">' + esc(slots[i]) + '</option>';
+    }
+    slotEl.innerHTML = html;
+  }
+
+  function loadOptions() {
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', '/api/public/booking-options?_=' + (new Date().getTime()), true);
+    xhr.timeout = 12000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) { return; }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          options = JSON.parse(xhr.responseText);
+          if (options.clinic && options.clinic.name) {
+            document.getElementById('clinicName').innerHTML = esc(options.clinic.name);
+          }
+          if (options.clinic && options.clinic.location) {
+            document.getElementById('clinicLoc').innerHTML = esc(options.clinic.location);
+          }
+          if (options.today) {
+            dateEl.min = options.today;
+            if (!dateEl.value) { dateEl.value = options.today; }
+          }
+          renderSlots();
+          renderDoctors();
+          // Optional pre-select from URL: ?dept=dental&doctor=dr_shrutika
+          var m = window.location.search.match(/[?&]dept=(skin|dental)/);
+          if (m) {
+            deptEl.value = m[1];
+            renderDoctors();
+          }
+          var dm = window.location.search.match(/[?&]doctor=([a-zA-Z0-9_]+)/);
+          if (dm) {
+            for (var k = 0; k < doctorEl.options.length; k++) {
+              if (doctorEl.options[k].value === dm[1]) { doctorEl.selectedIndex = k; break; }
+            }
+          }
+          return;
+        } catch (e) {}
+      }
+      showError('Unable to load clinic booking details. Please check your internet and refresh.');
+    };
+    xhr.onerror = function () {
+      showError('Unable to connect to the clinic. Please check your internet and refresh.');
+    };
+    xhr.send();
+  }
+
+  deptEl.onchange = function () { hideError(); renderDoctors(); };
+
+  form.onsubmit = function (e) {
+    if (e && e.preventDefault) { e.preventDefault(); }
+    hideError();
+    var phone = document.getElementById('phone').value.replace(/\D/g, '');
+    if (phone.length < 10) {
+      showError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (!doctorEl.value) {
+      showError('Please select a doctor.');
+      return;
+    }
+    if (!dateEl.value) {
+      showError('Please select an appointment date.');
+      return;
+    }
+    var digits = phone.slice(-10);
+    document.getElementById('phone').value = digits;
+
+    var payload = {
+      fullName: document.getElementById('fullName').value.trim(),
+      phone: digits,
+      age: Number(document.getElementById('age').value),
+      gender: document.getElementById('gender').value,
+      city: document.getElementById('city').value.trim(),
+      department: deptEl.value,
+      doctorCode: doctorEl.value,
+      appointmentDate: dateEl.value,
+      timeSlot: slotEl.value,
+      reason: document.getElementById('reason').value.trim()
+    };
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Booking...';
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/public/appointments', true);
+    xhr.timeout = 15000;
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) { return; }
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Book Appointment';
+      var data = null;
+      try { data = JSON.parse(xhr.responseText); } catch (err) { data = null; }
+      if (xhr.status >= 200 && xhr.status < 300 && data && data.appointment) {
+        var appt = data.appointment;
+        var docName = '';
+        for (var i = 0; i < doctorEl.options.length; i++) {
+          if (doctorEl.options[i].value === appt.doctorCode) { docName = doctorEl.options[i].text; break; }
+        }
+        document.getElementById('successToken').textContent =
+          appt.appointmentDate + ' · ' + appt.timeSlot;
+        document.getElementById('successDetails').innerHTML =
+          '<strong>' + esc(data.patient ? data.patient.fullName : payload.fullName) + '</strong>' +
+          ' · ' + esc(docName || appt.doctorCode) +
+          '<br>' + (appt.department === 'dental' ? 'Dental Section' : 'Skin Section') +
+          '<br>Booking ID: <strong id="bookingId">#' + esc(appt.id) + '</strong>';
+        formCard.style.display = 'none';
+        successBox.style.display = 'block';
+        window.scrollTo(0, 0);
+        return;
+      }
+      showError(data && data.error ? data.error : 'Booking failed. Please try again or call the clinic.');
+    };
+    xhr.onerror = function () {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Book Appointment';
+      showError('Network error. Please check your internet and try again.');
+    };
+    xhr.ontimeout = function () {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Book Appointment';
+      showError('Request timed out. Please try again.');
+    };
+    xhr.send(JSON.stringify(payload));
+  };
+
+  loadOptions();
+})();
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Clock, Plus, X } from 'lucide-react';
+import { Calendar, CheckCircle2, Clock, Copy, ExternalLink, Plus, X } from 'lucide-react';
 import type {
   AppointmentRecord,
   Department,
@@ -64,6 +64,22 @@ export function AppointmentsTab({
   const [reason, setReason] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [copiedBookingLink, setCopiedBookingLink] = useState(false);
+
+  const bookingUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '/book';
+    return `${window.location.origin}/book`;
+  }, []);
+
+  const copyBookingLink = async () => {
+    try {
+      await navigator.clipboard.writeText(bookingUrl);
+      setCopiedBookingLink(true);
+      window.setTimeout(() => setCopiedBookingLink(false), 3000);
+    } catch {
+      setError('Copy failed. Please copy the link manually.');
+    }
+  };
 
   const deptDoctors = useMemo(
     () => doctors.filter((d) => d.department === department),
@@ -123,6 +139,36 @@ export function AppointmentsTab({
 
   return (
     <div className="space-y-5">
+      <section className="bg-teal-50 border border-teal-200 rounded-2xl p-4 space-y-2.5 text-xs">
+        <div className="font-bold text-teal-900">Online Appointment Booking Link</div>
+        <p className="text-teal-800">
+          Share this link with patients on WhatsApp or SMS. New bookings from the link show up in
+          this list automatically.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <code className="px-3 py-2 bg-white border border-teal-200 rounded-xl font-mono-tabular text-teal-900 break-all">
+            {bookingUrl}
+          </code>
+          <button
+            type="button"
+            onClick={() => void copyBookingLink()}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+            {copiedBookingLink ? 'Copied!' : 'Copy Link'}
+          </button>
+          <a
+            href={bookingUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-teal-300 bg-white hover:bg-teal-100 text-teal-900 font-semibold inline-flex items-center gap-1.5"
+          >
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            Open
+          </a>
+        </div>
+      </section>
+
       <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Calendar className="w-4 h-4 text-teal-700" aria-hidden="true" />

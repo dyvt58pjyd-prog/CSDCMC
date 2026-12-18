@@ -7,10 +7,14 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" },
     { "source": "/display", "destination": "/tv-display.html" },
+    { "source": "/book", "destination": "/book-appointment.html" },
     {
-      "source": "/((?!api/|assets/|src/assets/|favicon\\.ico|manifest\\.webmanifest|sw\\.js|tv-display\\.html|icons/).*)",
+      "source": "/((?!api/|assets/|src/assets/|favicon\\.ico|manifest\\.webmanifest|sw\\.js|tv-display\\.html|book-appointment\\.html|icons/).*)",
       "destination": "/index.html"
     }
+  ],
+  "crons": [
+    { "path": "/api/cron/backup", "schedule": "30 18 * * *" }
   ],
   "headers": [
     {

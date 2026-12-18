@@ -82,6 +82,11 @@ async function startServer() {
     res.sendFile(path.resolve(__dirname, 'public', 'tv-display.html'));
   });
 
+  // Public online appointment booking page
+  app.get('/book', (_req, res) => {
+    res.sendFile(path.resolve(__dirname, 'public', 'book-appointment.html'));
+  });
+
   // Vite middleware in dev (dynamically imported so production serverless never pulls Vite)
   const isProd = process.env['NODE_ENV'] === 'production';
   if (!isProd && !process.env['VERCEL']) {

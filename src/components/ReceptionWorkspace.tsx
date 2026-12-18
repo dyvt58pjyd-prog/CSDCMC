@@ -5,6 +5,7 @@ import {
   ClipboardList,
   CreditCard,
   IndianRupee,
+  Megaphone,
   Printer,
   Search,
   Tv,
@@ -94,6 +95,12 @@ interface ReceptionWorkspaceProps {
     alertType: 'call' | 'command' | 'urgent';
     message: string;
   }) => Promise<void>;
+  onCallTv: (payload: {
+    tokenNumber: number;
+    department: Department;
+    doctorCode: string;
+    patientName?: string;
+  }) => Promise<void>;
   onOpenPrintRx: (visit: VisitRecord) => void;
   onOpenPrintReceipt: (visit: VisitRecord, invoice: InvoiceRecord) => void;
 }
@@ -114,6 +121,7 @@ export function ReceptionWorkspace({
   onBookAppointment,
   onCheckInAppointment,
   onCancelAppointment,
+  onCallTv,
   onOpenPrintRx,
   onOpenPrintReceipt,
 }: ReceptionWorkspaceProps) {
@@ -160,6 +168,34 @@ export function ReceptionWorkspace({
   const [medicalHistory, setMedicalHistory] = useState('');
   const [savingPatient, setSavingPatient] = useState(false);
   const [patientError, setPatientError] = useState('');
+
+  // TV call-on-token state
+  const [callingVisitId, setCallingVisitId] = useState<number | null>(null);
+  const [callNotice, setCallNotice] = useState('');
+  const [callError, setCallError] = useState('');
+
+  const handleCallOnTv = async (v: VisitRecord) => {
+    if (callingVisitId) return;
+    setCallingVisitId(v.id);
+    setCallError('');
+    setCallNotice('');
+    try {
+      await onCallTv({
+        tokenNumber: v.tokenNumber,
+        department: v.department,
+        doctorCode: v.doctorCode,
+        patientName: v.patient.fullName,
+      });
+      setCallNotice(
+        `Called token ${formatToken(v.department, v.tokenNumber)} (${v.patient.fullName}) on TV with sound.`,
+      );
+      window.setTimeout(() => setCallNotice(''), 8000);
+    } catch (err) {
+      setCallError(err instanceof Error ? err.message : 'Could not call token on TV');
+    } finally {
+      setCallingVisitId(null);
+    }
+  };
 
   // Billing Modal
   const [activeInvoice, setActiveInvoice] = useState<InvoiceRecord | null>(null);
@@ -544,6 +580,17 @@ export function ReceptionWorkspace({
               </span>
             </div>
 
+            {(callNotice || callError) && (
+              <div
+                className={`px-4 py-2.5 text-xs font-medium border-b ${
+                  callError
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                {callError || callNotice}
+              </div>
+            )}
             <div className="divide-y divide-slate-100">
               {visits.length === 0 ? (
                 <p className="p-8 text-center text-xs text-slate-500">
@@ -577,10 +624,21 @@ export function ReceptionWorkspace({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 flex-wrap justify-end shrink-0">
                         <span className="text-xs font-semibold text-slate-700">
                           {getStatusLabel(v.status)}
                         </span>
+                        {v.status === 'waiting' && (
+                          <button
+                            type="button"
+                            disabled={callingVisitId === v.id}
+                            onClick={() => void handleCallOnTv(v)}
+                            className="tap-chip min-h-[38px] px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:bg-slate-300 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Megaphone className="w-3.5 h-3.5" aria-hidden="true" />
+                            {callingVisitId === v.id ? 'Calling...' : 'Call on TV'}
+                          </button>
+                        )}
                         {v.status === 'billing_pending' && inv && (
                           <button
                             type="button"

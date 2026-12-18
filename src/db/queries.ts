@@ -1,8 +1,10 @@
-import { and, asc, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, lt, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   appointments,
+  auditLogs,
   clinicAlerts,
+  clinicBackups,
   clinicSettings,
   clinicalTemplates,
   invoices,
@@ -873,6 +875,244 @@ export async function deletePatientAttachment(id: number) {
     return rows[0] ?? null;
   } catch (error) {
     throw wrapDbError('deletePatientAttachment', error);
+  }
+}
+
+let opsTablesPromise: Promise<void> | null = null;
+
+export async function ensureOpsTables(): Promise<void> {
+  if (!opsTablesPromise) {
+    opsTablesPromise = (async () => {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS audit_logs (
+          id serial PRIMARY KEY,
+          staff_code text NOT NULL DEFAULT '',
+          staff_name text NOT NULL DEFAULT '',
+          staff_role text NOT NULL DEFAULT '',
+          action text NOT NULL,
+          entity_type text NOT NULL,
+          entity_id text NOT NULL DEFAULT '',
+          summary text NOT NULL,
+          created_at timestamp NOT NULL DEFAULT now()
+        )
+      `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS clinic_backups (
+          id serial PRIMARY KEY,
+          backup_date text NOT NULL UNIQUE,
+          payload text NOT NULL,
+          size_bytes integer NOT NULL DEFAULT 0,
+          table_counts jsonb NOT NULL DEFAULT '{}'::jsonb,
+          created_at timestamp NOT NULL DEFAULT now()
+        )
+      `);
+    })().catch((error) => {
+      opsTablesPromise = null;
+      throw wrapDbError('ensureOpsTables', error);
+    });
+  }
+  return opsTablesPromise;
+}
+
+export interface AuditLogRecord {
+  id: number;
+  staffCode: string;
+  staffName: string;
+  staffRole: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+  createdAt: Date | string;
+}
+
+export async function createAuditLog(input: {
+  staffCode: string;
+  staffName: string;
+  staffRole: string;
+  action: string;
+  entityType: string;
+  entityId?: string;
+  summary: string;
+}): Promise<AuditLogRecord | null> {
+  try {
+    await ensureOpsTables();
+    const rows = await db
+      .insert(auditLogs)
+      .values({
+        staffCode: input.staffCode || 'system',
+        staffName: input.staffName || 'System',
+        staffRole: input.staffRole || 'system',
+        action: input.action,
+        entityType: input.entityType,
+        entityId: input.entityId ?? '',
+        summary: input.summary,
+      })
+      .returning();
+    return rows[0] ?? null;
+  } catch (error) {
+    // Audit logging must never break the main clinic action.
+    console.error('createAuditLog:', error);
+    return null;
+  }
+}
+
+export async function listAuditLogs(limit = 100): Promise<AuditLogRecord[]> {
+  try {
+    await ensureOpsTables();
+    const safeLimit = Math.min(500, Math.max(1, Math.round(limit)));
+    return await db
+      .select()
+      .from(auditLogs)
+      .orderBy(desc(auditLogs.id))
+      .limit(safeLimit);
+  } catch (error) {
+    throw wrapDbError('listAuditLogs', error);
+  }
+}
+
+const BACKUP_TABLES = [
+  'patients',
+  'visits',
+  'invoices',
+  'appointments',
+  'clinicalTemplates',
+  'patientAttachments',
+  'clinicSettings',
+  'clinicAlerts',
+  'staffProfiles',
+] as const;
+
+export async function buildClinicBackupSnapshot() {
+  const [
+    patientRows,
+    visitRows,
+    invoiceRows,
+    appointmentRows,
+    templateRows,
+    attachmentRows,
+    settingRows,
+    alertRows,
+    staffRows,
+  ] = await Promise.all([
+    db.select().from(patients),
+    db.select().from(visits),
+    db.select().from(invoices),
+    db.select().from(appointments),
+    db.select().from(clinicalTemplates),
+    db.select().from(patientAttachments),
+    db.select().from(clinicSettings),
+    db.select().from(clinicAlerts),
+    db.select().from(staffProfiles),
+  ]);
+  const tables: Record<string, unknown[]> = {
+    patients: patientRows,
+    visits: visitRows,
+    invoices: invoiceRows,
+    appointments: appointmentRows,
+    clinicalTemplates: templateRows,
+    patientAttachments: attachmentRows,
+    clinicSettings: settingRows,
+    clinicAlerts: alertRows,
+    staffProfiles: staffRows,
+  };
+  const counts: Record<string, number> = {};
+  for (const name of BACKUP_TABLES) {
+    counts[name] = tables[name]?.length ?? 0;
+  }
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    backupDate: getTodayYmd(),
+    clinic: 'Chaudhari Skin and Dental Care Multispeciality Clinic',
+    tables,
+    counts,
+  };
+}
+
+export interface ClinicBackupMeta {
+  id: number;
+  backupDate: string;
+  sizeBytes: number;
+  tableCounts: Record<string, number>;
+  createdAt: Date | string;
+}
+
+export async function runClinicBackup(): Promise<ClinicBackupMeta> {
+  try {
+    await ensureOpsTables();
+    const snapshot = await buildClinicBackupSnapshot();
+    const payload = JSON.stringify(snapshot);
+    const sizeBytes = Buffer.byteLength(payload, 'utf8');
+    const backupDate = snapshot.backupDate;
+    const metaSelect = {
+      id: clinicBackups.id,
+      backupDate: clinicBackups.backupDate,
+      sizeBytes: clinicBackups.sizeBytes,
+      tableCounts: clinicBackups.tableCounts,
+      createdAt: clinicBackups.createdAt,
+    };
+    const rows = await db
+      .insert(clinicBackups)
+      .values({
+        backupDate,
+        payload,
+        sizeBytes,
+        tableCounts: snapshot.counts,
+        createdAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: clinicBackups.backupDate,
+        set: { payload, sizeBytes, tableCounts: snapshot.counts, createdAt: new Date() },
+      })
+      .returning(metaSelect);
+
+    // Keep the last 45 daily backups and prune older ones.
+    const cutoff = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
+    const cutoffYmd = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(cutoff);
+    await db.delete(clinicBackups).where(lt(clinicBackups.backupDate, cutoffYmd));
+
+    return rows[0];
+  } catch (error) {
+    throw wrapDbError('runClinicBackup', error);
+  }
+}
+
+export async function listClinicBackups(): Promise<ClinicBackupMeta[]> {
+  try {
+    await ensureOpsTables();
+    return await db
+      .select({
+        id: clinicBackups.id,
+        backupDate: clinicBackups.backupDate,
+        sizeBytes: clinicBackups.sizeBytes,
+        tableCounts: clinicBackups.tableCounts,
+        createdAt: clinicBackups.createdAt,
+      })
+      .from(clinicBackups)
+      .orderBy(desc(clinicBackups.backupDate))
+      .limit(45);
+  } catch (error) {
+    throw wrapDbError('listClinicBackups', error);
+  }
+}
+
+export async function getClinicBackupByDate(backupDate: string) {
+  try {
+    await ensureOpsTables();
+    const rows = await db
+      .select()
+      .from(clinicBackups)
+      .where(eq(clinicBackups.backupDate, backupDate))
+      .limit(1);
+    return rows[0] ?? null;
+  } catch (error) {
+    throw wrapDbError('getClinicBackupByDate', error);
   }
 }
 

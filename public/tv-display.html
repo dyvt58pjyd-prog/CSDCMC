@@ -233,6 +233,71 @@
     font-size: 18px;
     margin-top: 3px;
   }
+  .announce {
+    margin-top: 14px;
+    padding: 16px 20px;
+    border-radius: 18px;
+    background-color: #3a2a05;
+    border: 3px solid #facc15;
+    color: #fef9c3;
+    text-align: center;
+  }
+  .announce-label {
+    font-size: 17px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: #fde68a;
+  }
+  .announce-token {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 56px;
+    font-weight: bold;
+    color: #ffffff;
+    line-height: 1.1;
+    margin-top: 6px;
+  }
+  .announce-token .mr-line { font-family: "Noto Sans Devanagari", Mangal, "Nirmala UI", Arial, sans-serif; font-size: 30px; margin-top: 4px; }
+  .announce-text {
+    font-size: 24px;
+    font-weight: bold;
+    margin-top: 8px;
+    line-height: 1.3;
+  }
+  .announce-text .mr-line { font-size: 26px; margin-top: 6px; color: #ffffff; }
+  .wait-est {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background-color: #101a2d;
+    border: 1px solid #2a3954;
+    color: #e2e8f0;
+    font-size: 19px;
+    line-height: 1.3;
+  }
+  .wait-est strong { color: #ffffff; }
+  .wait-est .mr-line { font-size: 19px; color: #cbd5e1; margin-top: 2px; }
+  .ticker {
+    overflow: hidden;
+    position: relative;
+    height: 46px;
+    margin-top: 12px;
+    margin-bottom: 4px;
+    background-color: #101a2d;
+    border-top: 2px solid #263349;
+    border-bottom: 2px solid #263349;
+  }
+  .ticker-inner {
+    position: absolute;
+    left: 0;
+    top: 0;
+    white-space: nowrap;
+    font-size: 21px;
+    line-height: 46px;
+    color: #fde68a;
+    font-weight: bold;
+  }
+  .ticker-inner .mr { color: #a5f3fc; }
   @media (max-width: 900px) {
     .card, .cards.two .card, .cards.one .card { width: 100%; float: none; margin: 0 0 16px 0; }
     .top-left, .top-right { float: none; max-width: 100%; text-align: left; }
@@ -258,11 +323,14 @@
   </div>
 
   <div id="notice" class="notice" style="display:none;"></div>
+  <div id="announce" class="announce" style="display:none;"></div>
   <div id="cards" class="cards">
     <div class="loading">Loading today's OPD tokens...<span class="mr-line mr">आजचे ओपीडी टोकन लोड होत आहेत...</span></div>
   </div>
 
-  <div class="footer">Please keep your token ready and wait near the reception until your token is called.<span class="mr-line mr">कृपया तुमचे टोकन तयार ठेवा आणि तुमचे टोकन बोलावले जाईपर्यंत रिसेप्शनजवळ थांबा.</span></div>
+  <div class="ticker" id="tickerWrap"><div class="ticker-inner" id="tickerInner"></div></div>
+
+  <div class="footer">Please keep your token ready and wait near the reception until your token is called.<span class="mr-line mr">कृपया तुमचे टोकन तयार ठेवा आणि तुमचे टोकन बोलावले जाईल तोपर्यंत रिसेप्शनजवळ थांबा.</span></div>
 
 <script>
 (function () {
@@ -274,10 +342,144 @@
   var dateEl = document.getElementById('date');
   var clinicNameEl = document.getElementById('clinicName');
   var clinicLocationEl = document.getElementById('clinicLocation');
+  var announceEl = document.getElementById('announce');
+  var tickerWrap = document.getElementById('tickerWrap');
+  var tickerInner = document.getElementById('tickerInner');
 
   var payload = null;
   var lastError = '';
   var inFlight = false;
+  var firstLoad = true;
+  var lastAnnounceId = null;
+  var announceHideTimer = null;
+  var tickerX = 0;
+  var tickerLast = '';
+  var tickerReady = false;
+  var audioCtx = null;
+
+  // ---- Sound (ting-tong bell + Marathi voice announcement) ----
+  function getAudioCtx() {
+    try {
+      if (!audioCtx) {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) { audioCtx = new Ctx(); }
+      }
+    } catch (e) { audioCtx = null; }
+    return audioCtx;
+  }
+
+  function unlockAudio() {
+    try {
+      var ctx = getAudioCtx();
+      if (ctx && ctx.state === 'suspended') { ctx.resume(); }
+    } catch (e) {}
+  }
+
+  function playTingTong() {
+    try {
+      var ctx = getAudioCtx();
+      if (!ctx) { return; }
+      if (ctx.state === 'suspended') { ctx.resume(); }
+      var notes = [1318.51, 987.77];
+      var starts = [0, 0.34];
+      for (var i = 0; i < notes.length; i++) {
+        var now = ctx.currentTime + starts[i];
+        var freq = notes[i];
+        var dur = 0.85;
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(0.62, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+
+        var harmonic = ctx.createOscillator();
+        var hGain = ctx.createGain();
+        harmonic.type = 'sine';
+        harmonic.frequency.setValueAtTime(freq * 2, now);
+        hGain.gain.setValueAtTime(0.0001, now);
+        hGain.gain.exponentialRampToValueAtTime(0.16, now + 0.02);
+        hGain.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.6);
+        harmonic.connect(hGain);
+        hGain.connect(ctx.destination);
+        harmonic.start(now);
+        harmonic.stop(now + dur);
+      }
+    } catch (e) {}
+  }
+
+  function speakMarathi(text) {
+    try {
+      if (!text) { return; }
+      if (typeof window.speechSynthesis === 'undefined' || typeof window.SpeechSynthesisUtterance === 'undefined') { return; }
+      var utter = new window.SpeechSynthesisUtterance(text);
+      utter.lang = 'mr-IN';
+      utter.rate = 0.9;
+      utter.volume = 1;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utter);
+    } catch (e) {}
+  }
+
+  function showAnnouncement(ann) {
+    if (!ann) { return; }
+    announceEl.style.display = 'block';
+    announceEl.innerHTML =
+      '<div class="announce-label">Token Called<span class="mr-line mr" style="font-size:17px;letter-spacing:0.5px">टोकन बोलावले</span></div>' +
+      '<div class="announce-token">' + esc(ann.tokenLabel) + ' &rarr; Cabin ' + esc(ann.cabinNumber) +
+      '<span class="mr-line mr">टोकन ' + esc(ann.tokenLabel) + ' &rarr; केबिन क्रमांक ' + esc(ann.cabinNumber) + '</span></div>' +
+      '<div class="announce-text">' + esc(ann.englishText || '') + '<span class="mr-line mr">' + esc(ann.marathiText || '') + '</span></div>';
+    if (announceHideTimer) { clearTimeout(announceHideTimer); }
+    announceHideTimer = setTimeout(function () {
+      announceEl.style.display = 'none';
+    }, 25000);
+  }
+
+  function handleAnnouncement(ann) {
+    if (!ann || !ann.id) { return; }
+    if (ann.id === lastAnnounceId) { return; }
+    lastAnnounceId = ann.id;
+    var ageMs = 0;
+    try {
+      var called = new Date(ann.calledAt).getTime();
+      if (!isNaN(called)) { ageMs = (new Date().getTime()) - called; }
+    } catch (e) { ageMs = 0; }
+    if (ageMs < 30000) {
+      showAnnouncement(ann);
+      if (!firstLoad || ageMs < 15000) {
+        playTingTong();
+        speakMarathi(ann.marathiText);
+      }
+    }
+  }
+
+  // ---- Scrolling TV ticker ----
+  function setTicker(ticker) {
+    if (!ticker) { return; }
+    var en = ticker.english || '';
+    var mr = ticker.marathi || '';
+    var combined = en + '   •   ' + mr;
+    if (combined === tickerLast) { return; }
+    tickerLast = combined;
+    tickerInner.innerHTML = esc(en) + ' <span class="mr">&nbsp;•&nbsp; ' + esc(mr) + '</span>';
+    tickerX = tickerWrap.clientWidth || 1000;
+    tickerReady = true;
+  }
+
+  function tickTicker() {
+    if (!tickerReady) { return; }
+    var width = tickerInner.scrollWidth || 0;
+    tickerX -= 1.4;
+    if (tickerX < -width) {
+      tickerX = tickerWrap.clientWidth || 1000;
+    }
+    tickerInner.style.left = Math.round(tickerX) + 'px';
+  }
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -386,6 +588,9 @@
         }
         html += '  <div class="clear"></div></div>';
       }
+      var waitCount = (doc.waitingCount !== undefined && doc.waitingCount !== null) ? doc.waitingCount : waiting.length;
+      var waitMins = (doc.estimatedWaitMinutes !== undefined && doc.estimatedWaitMinutes !== null) ? doc.estimatedWaitMinutes : (waitCount * 10);
+      html += '  <div class="wait-est">Waiting: <strong>' + esc(waitCount) + '</strong> ' + (waitCount === 1 ? 'patient' : 'patients') + ' &middot; Approx wait: <strong>~' + esc(waitMins) + ' min</strong><span class="mr-line mr">प्रतीक्षेत: <strong>' + esc(waitCount) + '</strong> रुग्ण &middot; अंदाजे वेळ: <strong>~' + esc(waitMins) + ' मिनिटे</strong></span></div>';
       html += '</div>';
     }
     cardsEl.innerHTML = html + '<div class="clear"></div>';
@@ -422,6 +627,11 @@
           noticeEl.style.display = 'none';
           setStatus(false);
           renderDoctors();
+          setTicker(payload.ticker);
+          if (payload.announcement && payload.announcement.date === payload.today) {
+            handleAnnouncement(payload.announcement);
+          }
+          firstLoad = false;
           return;
         } catch (e) {
           lastError = 'Invalid response from server';
@@ -469,6 +679,13 @@
   setInterval(updateClock, 1000);
   loadTokens();
   setInterval(loadTokens, 5000);
+  setInterval(tickTicker, 40);
+
+  // Unlock TV browser audio after the first remote click / tap.
+  if (document.addEventListener) {
+    document.addEventListener('click', unlockAudio, false);
+    document.addEventListener('touchstart', unlockAudio, false);
+  }
 })();
 </script>
 </body>

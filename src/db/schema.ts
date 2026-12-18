@@ -168,6 +168,27 @@ export const clinicSettings = pgTable('clinic_settings', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const auditLogs = pgTable('audit_logs', {
+  id: serial('id').primaryKey(),
+  staffCode: text('staff_code').notNull().default(''),
+  staffName: text('staff_name').notNull().default(''),
+  staffRole: text('staff_role').notNull().default(''),
+  action: text('action').notNull(), // 'create' | 'update' | 'delete' | 'payment' | 'login' | ...
+  entityType: text('entity_type').notNull(), // 'patient' | 'visit' | 'invoice' | 'appointment' | 'staff' | 'settings' | 'template' | 'attachment' | 'backup'
+  entityId: text('entity_id').notNull().default(''),
+  summary: text('summary').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const clinicBackups = pgTable('clinic_backups', {
+  id: serial('id').primaryKey(),
+  backupDate: text('backup_date').notNull().unique(), // YYYY-MM-DD (IST)
+  payload: text('payload').notNull(),
+  sizeBytes: integer('size_bytes').notNull().default(0),
+  tableCounts: jsonb('table_counts').$type<Record<string, number>>().notNull().default({}),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const clinicAlerts = pgTable('clinic_alerts', {
   id: serial('id').primaryKey(),
   senderCode: text('sender_code').notNull(),
