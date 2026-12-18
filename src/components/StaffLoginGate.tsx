@@ -85,7 +85,6 @@ export function StaffLoginGate({
   const [verifying, setVerifying] = useState(false);
 
   // Collapsible helpers so main canvas remains uncluttered
-  const [showDemoPins, setShowDemoPins] = useState(false);
   const [showCloudLogin, setShowCloudLogin] = useState(false);
   const [cloudMode, setCloudMode] = useState<'signin' | 'signup'>('signin');
   const [cloudEmail, setCloudEmail] = useState('');
@@ -257,41 +256,8 @@ export function StaffLoginGate({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowDemoPins((v) => !v)}
-              className="tap-chip min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" aria-hidden="true" />
-              <span className="hidden sm:inline">Demo PINs</span>
-              <span className="sm:hidden">PINs</span>
-            </button>
-          </div>
         </div>
       </header>
-
-      {/* Collapsible Demo PIN Strip */}
-      {showDemoPins && (
-        <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-2.5 animate-panel-enter">
-          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <span>
-              Dr. Rajanikant <strong className="font-mono-tabular text-slate-900">1111</strong> · Dr.
-              Shrutika <strong className="font-mono-tabular text-slate-900">2222</strong> · Dr.
-              Priyanka <strong className="font-mono-tabular text-slate-900">3333</strong> · Reception{' '}
-              <strong className="font-mono-tabular text-slate-900">4444</strong> · Super Admin{' '}
-              <strong className="font-mono-tabular text-slate-900">0000</strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowDemoPins(false)}
-              className="text-slate-500 hover:text-slate-900 font-medium cursor-pointer"
-            >
-              Hide
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Main Split Studio */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-4 sm:py-8 flex items-center">
