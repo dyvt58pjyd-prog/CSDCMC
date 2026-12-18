@@ -6,8 +6,9 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/display", "destination": "/tv-display.html" },
     {
-      "source": "/((?!api/|assets/|src/assets/|favicon\\.ico|manifest\\.webmanifest|sw\\.js|icons/).*)",
+      "source": "/((?!api/|assets/|src/assets/|favicon\\.ico|manifest\\.webmanifest|sw\\.js|tv-display\\.html|icons/).*)",
       "destination": "/index.html"
     }
   ],

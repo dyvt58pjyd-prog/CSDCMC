@@ -77,6 +77,11 @@ async function startServer() {
     });
   });
 
+  // Standalone TV display page (old TV browsers cannot run the main app bundle)
+  app.get('/display', (_req, res) => {
+    res.sendFile(path.resolve(__dirname, 'public', 'tv-display.html'));
+  });
+
   // Vite middleware in dev (dynamically imported so production serverless never pulls Vite)
   const isProd = process.env['NODE_ENV'] === 'production';
   if (!isProd && !process.env['VERCEL']) {

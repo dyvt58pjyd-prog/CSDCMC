@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Live Token Display — Chaudhari Skin &amp; Dental Care Clinic</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background-color: #0b1220;
+    color: #ffffff;
+    font-family: Arial, Helvetica, sans-serif;
+    min-height: 100vh;
+    padding: 20px 24px 16px 24px;
+  }
+  .top {
+    border-bottom: 1px solid #263349;
+    padding-bottom: 14px;
+    overflow: hidden;
+  }
+  .top-left { float: left; max-width: 60%; }
+  .top-right { float: right; text-align: right; }
+  .eyebrow {
+    color: #5eead4;
+    font-size: 14px;
+    font-weight: bold;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 6px 0 2px 0;
+    font-size: 30px;
+    font-weight: bold;
+    color: #ffffff;
+  }
+  .location { color: #94a3b8; font-size: 15px; margin: 0; }
+  .clock {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 46px;
+    font-weight: bold;
+    line-height: 1;
+    color: #ffffff;
+  }
+  .date { color: #94a3b8; font-size: 15px; margin-top: 6px; }
+  .status { color: #5eead4; font-size: 14px; margin-top: 6px; }
+  .status .dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    background-color: #2dd4bf;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  .status.bad { color: #fca5a5; }
+  .status.bad .dot { background-color: #f87171; }
+  .clear { clear: both; }
+  .notice {
+    margin-top: 16px;
+    padding: 14px 18px;
+    border-radius: 14px;
+    font-size: 16px;
+    background-color: #2a1518;
+    border: 1px solid #7f1d1d;
+    color: #fecaca;
+  }
+  .loading {
+    padding: 80px 0;
+    text-align: center;
+    color: #94a3b8;
+    font-size: 20px;
+  }
+  .cards {
+    margin-top: 18px;
+    width: 100%;
+  }
+  .card {
+    float: left;
+    width: 32%;
+    margin: 0 0.66% 16px 0.66%;
+    background-color: #151f33;
+    border: 1px solid #2a3954;
+    border-radius: 20px;
+    padding: 18px;
+    min-height: 250px;
+  }
+  .card-head { overflow: hidden; margin-bottom: 14px; }
+  .card-head-left { float: left; width: 78%; }
+  .card-head-right { float: right; text-align: right; }
+  .icon-box {
+    float: left;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    margin-right: 10px;
+    text-align: center;
+    line-height: 44px;
+  }
+  .icon-box svg { vertical-align: middle; }
+  .icon-skin { background-color: #123c3a; color: #5eead4; }
+  .icon-dental { background-color: #27275c; color: #a5b4fc; }
+  .doc-name { font-size: 19px; font-weight: bold; margin: 0; color: #ffffff; }
+  .doc-cred { font-size: 13px; color: #94a3b8; margin: 3px 0 0 0; }
+  .badge {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    padding: 6px 12px;
+    border-radius: 20px;
+  }
+  .badge-skin { background-color: #123c3a; color: #99f6e4; border: 1px solid #2dd4bf; }
+  .badge-dental { background-color: #27275c; color: #c7d2fe; border: 1px solid #818cf8; }
+  .serving-box {
+    background-color: #0b1220;
+    border: 1px solid #2a3954;
+    border-radius: 16px;
+    padding: 14px 10px;
+    text-align: center;
+    margin-bottom: 14px;
+  }
+  .serving-label {
+    color: #94a3b8;
+    font-size: 13px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 3px;
+  }
+  .serving-token {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 62px;
+    font-weight: bold;
+    line-height: 1.05;
+    margin-top: 6px;
+  }
+  .token-skin { color: #5eead4; }
+  .token-dental { color: #a5b4fc; }
+  .token-empty { color: #475569; font-size: 46px; }
+  .free-note { color: #94a3b8; font-size: 14px; margin-top: 4px; }
+  .next-label {
+    color: #94a3b8;
+    font-size: 13px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-bottom: 8px;
+  }
+  .tokens { overflow: hidden; }
+  .token-chip {
+    float: left;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 22px;
+    font-weight: bold;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid #2a3954;
+    background-color: #1b2740;
+    color: #e2e8f0;
+    margin: 0 8px 8px 0;
+  }
+  .token-chip.first {
+    background-color: #ffffff;
+    color: #0f172a;
+    border-color: #ffffff;
+  }
+  .no-waiting { color: #64748b; font-size: 14px; }
+  .empty-msg {
+    text-align: center;
+    color: #94a3b8;
+    font-size: 20px;
+    padding: 70px 0;
+  }
+  .footer {
+    clear: both;
+    border-top: 1px solid #263349;
+    margin-top: 8px;
+    padding-top: 12px;
+    text-align: center;
+    color: #94a3b8;
+    font-size: 15px;
+  }
+  @media (max-width: 900px) {
+    .card { width: 100%; float: none; margin: 0 0 16px 0; }
+    .top-left, .top-right { float: none; max-width: 100%; text-align: left; }
+    .clock { font-size: 36px; }
+  }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="top-left">
+      <div class="eyebrow">Live OPD Token Display</div>
+      <h1 id="clinicName">Chaudhari Skin and Dental Care Multispeciality Clinic</h1>
+      <p class="location" id="clinicLocation">Khamgaon, Maharashtra</p>
+    </div>
+    <div class="top-right">
+      <div class="clock" id="clock">--:--:--</div>
+      <div class="date" id="date">&nbsp;</div>
+      <div class="status" id="status"><span class="dot"></span><span id="statusText">Connecting...</span></div>
+    </div>
+    <div class="clear"></div>
+  </div>
+
+  <div id="notice" class="notice" style="display:none;"></div>
+  <div id="cards" class="cards">
+    <div class="loading">Loading today's OPD tokens...</div>
+  </div>
+
+  <div class="footer">Please keep your token ready and wait near the reception until your token is called.</div>
+
+<script>
+(function () {
+  var cardsEl = document.getElementById('cards');
+  var noticeEl = document.getElementById('notice');
+  var statusEl = document.getElementById('status');
+  var statusTextEl = document.getElementById('statusText');
+  var clockEl = document.getElementById('clock');
+  var dateEl = document.getElementById('date');
+  var clinicNameEl = document.getElementById('clinicName');
+  var clinicLocationEl = document.getElementById('clinicLocation');
+
+  var payload = null;
+  var lastError = '';
+  var inFlight = false;
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function pad2(n) {
+    return n < 10 ? '0' + n : String(n);
+  }
+
+  function formatToken(department, tokenNumber) {
+    var prefix = department === 'skin' ? 'S' : 'D';
+    return prefix + '-' + pad2(tokenNumber);
+  }
+
+  // IST time (UTC + 5:30) so the TV shows correct clinic time.
+  function istNow() {
+    var now = new Date();
+    return new Date(now.getTime() + (now.getTimezoneOffset() * 60000) + (330 * 60000));
+  }
+
+  var WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  function updateClock() {
+    var d = istNow();
+    var hours = d.getHours();
+    var ampm = hours >= 12 ? 'PM' : 'AM';
+    var h12 = hours % 12;
+    if (h12 === 0) { h12 = 12; }
+    clockEl.innerHTML = pad2(h12) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()) + ' ' + ampm;
+    dateEl.innerHTML = WEEKDAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  }
+
+  function stethoscopeSvg(color) {
+    return '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/>' +
+      '<path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/>' +
+      '<circle cx="20" cy="10" r="2"/></svg>';
+  }
+
+  function toothSvg(color) {
+    return '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="' + color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M12 5.5c-1.5-1.5-5-2.5-7 0-2 2.5-1 6 0 8.5.8 2 1 4.5 2 5.5 1 1 2 .5 2.5-1 .5-1.5.5-3 2.5-3s2 1.5 2.5 3c.5 1.5 1.5 2 2.5 1 1-1 1.2-3.5 2-5.5 1-2.5 2-6 0-8.5-2-2.5-5.5-1.5-7 0z"/></svg>';
+  }
+
+  function renderDoctors() {
+    if (!payload) { return; }
+    clinicNameEl.innerHTML = esc(payload.clinic && payload.clinic.name ? payload.clinic.name : 'Chaudhari Skin and Dental Care Multispeciality Clinic');
+    clinicLocationEl.innerHTML = esc(payload.clinic && payload.clinic.location ? payload.clinic.location : 'Khamgaon, Maharashtra');
+
+    var docs = payload.doctors || [];
+    if (docs.length === 0) {
+      cardsEl.innerHTML = '<div class="empty-msg">No doctors are available for display right now.</div>';
+      return;
+    }
+
+    var html = '';
+    for (var i = 0; i < docs.length; i++) {
+      var doc = docs[i];
+      var isDental = doc.department === 'dental';
+      var iconSvg = isDental ? toothSvg('#a5b4fc') : stethoscopeSvg('#5eead4');
+      html += '<div class="card">';
+      html += '  <div class="card-head">';
+      html += '    <div class="card-head-left">';
+      html += '      <div class="icon-box ' + (isDental ? 'icon-dental' : 'icon-skin') + '">' + iconSvg + '</div>';
+      html += '      <div style="overflow:hidden;">';
+      html += '        <p class="doc-name">' + esc(doc.name) + '</p>';
+      html += '        <p class="doc-cred">' + esc(doc.credentials || (isDental ? 'Dental Surgeon' : 'Dermatologist')) + '</p>';
+      html += '      </div>';
+      html += '    </div>';
+      html += '    <div class="card-head-right">';
+      html += '      <span class="badge ' + (isDental ? 'badge-dental' : 'badge-skin') + '">' + (isDental ? 'Dental' : 'Skin') + '</span>';
+      html += '    </div>';
+      html += '    <div class="clear"></div>';
+      html += '  </div>';
+
+      html += '  <div class="serving-box">';
+      html += '    <div class="serving-label">Now Serving</div>';
+      if (doc.currentToken !== null && doc.currentToken !== undefined) {
+        html += '    <div class="serving-token ' + (isDental ? 'token-dental' : 'token-skin') + '">' + esc(formatToken(doc.department, doc.currentToken)) + '</div>';
+      } else {
+        html += '    <div class="serving-token token-empty">--</div>';
+        html += '    <div class="free-note">Cabin is free</div>';
+      }
+      html += '  </div>';
+
+      html += '  <div class="next-label">Up Next</div>';
+      var waiting = doc.waitingTokens || [];
+      if (waiting.length === 0) {
+        html += '  <div class="no-waiting">No waiting tokens.</div>';
+      } else {
+        html += '  <div class="tokens">';
+        for (var j = 0; j < waiting.length; j++) {
+          html += '<span class="token-chip' + (j === 0 ? ' first' : '') + '">' + esc(formatToken(doc.department, waiting[j])) + '</span>';
+        }
+        html += '  <div class="clear"></div></div>';
+      }
+      html += '</div>';
+    }
+    cardsEl.innerHTML = html + '<div class="clear"></div>';
+  }
+
+  function setStatus(isError) {
+    if (isError) {
+      statusEl.className = 'status bad';
+      statusTextEl.innerHTML = 'Reconnecting...';
+    } else {
+      statusEl.className = 'status';
+      statusTextEl.innerHTML = 'Updates automatically every 5 seconds';
+    }
+  }
+
+  function loadTokens() {
+    if (inFlight) { return; }
+    inFlight = true;
+
+    var xhr = new XMLHttpRequest();
+    var url = '/api/public/token-display?_=' + (new Date().getTime());
+    xhr.open('GET', url, true);
+    xhr.timeout = 8000;
+
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) { return; }
+      inFlight = false;
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          var data = JSON.parse(xhr.responseText);
+          payload = data;
+          lastError = '';
+          noticeEl.style.display = 'none';
+          setStatus(false);
+          renderDoctors();
+          return;
+        } catch (e) {
+          lastError = 'Invalid response from server';
+        }
+      } else {
+        lastError = 'Unable to load token display';
+      }
+
+      setStatus(true);
+      if (!payload) {
+        noticeEl.style.display = 'block';
+        noticeEl.innerHTML = esc(lastError) + '. Retrying automatically...';
+      }
+    };
+
+    xhr.ontimeout = function () {
+      if (xhr.readyState === 4) { return; }
+      inFlight = false;
+      setStatus(true);
+      if (!payload) {
+        noticeEl.style.display = 'block';
+        noticeEl.innerHTML = 'Unable to load token display. Retrying automatically...';
+      }
+    };
+
+    xhr.onerror = function () {
+      if (xhr.readyState === 4) { return; }
+      inFlight = false;
+      setStatus(true);
+      if (!payload) {
+        noticeEl.style.display = 'block';
+        noticeEl.innerHTML = 'Unable to load token display. Retrying automatically...';
+      }
+    };
+
+    try {
+      xhr.send();
+    } catch (e) {
+      inFlight = false;
+      setStatus(true);
+    }
+  }
+
+  updateClock();
+  setInterval(updateClock, 1000);
+  loadTokens();
+  setInterval(loadTokens, 5000);
+})();
+</script>
+</body>
+</html>
