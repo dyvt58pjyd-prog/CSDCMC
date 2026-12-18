@@ -44,7 +44,6 @@ import {
   formatToken,
   getDoctorShortName,
   getStatusLabel,
-  normalizePatientName,
   toggleStringItem,
 } from '../utils/clinicLogic.ts';
 import type { DoctorPage } from '../utils/clinicRoutes.ts';
@@ -242,10 +241,7 @@ export function DoctorWorkspace({
   const [toast, setToast] = useState('');
   const [copiedRx, setCopiedRx] = useState(false);
 
-  // Patient name confirmation and doctor approval
-  const [approveTarget, setApproveTarget] = useState<VisitRecord | null>(null);
-  const [approveNameInput, setApproveNameInput] = useState('');
-  const [approveError, setApproveError] = useState('');
+  // Doctor examine and reject actions
   const [rejectTarget, setRejectTarget] = useState<VisitRecord | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
 
@@ -381,52 +377,25 @@ export function DoctorWorkspace({
     setNewMed((prev) => ({ ...prev, medicine: '', instructions: '' }));
   };
 
-  const openApprove = (visit: VisitRecord) => {
-    setApproveTarget(visit);
-    setApproveNameInput('');
-    setApproveError('');
-  };
-
-  const closeApprove = () => {
+  const handleExaminePatient = async (visit: VisitRecord) => {
     if (reviewBusy) return;
-    setApproveTarget(null);
-    setApproveNameInput('');
-    setApproveError('');
-  };
-
-  const handleApprovePatient = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!approveTarget || reviewBusy) return;
-    if (approveTarget.status !== 'waiting' && approveTarget.status !== 'in_cabin') {
-      setApproveError('This patient is not waiting for examination.');
-      return;
-    }
-    const expectedName = normalizePatientName(approveTarget.patient.fullName);
-    const enteredName = normalizePatientName(approveNameInput);
-    if (!enteredName) {
-      setApproveError('Ask the patient their full name and type it here.');
-      return;
-    }
-    if (enteredName !== expectedName) {
-      setApproveError('Name does not match the patient record. Please ask the patient again.');
+    if (visit.status !== 'waiting' && visit.status !== 'in_cabin') {
+      setToast('This patient is not waiting for examination.');
       return;
     }
     setReviewBusy(true);
     try {
-      await onSaveVisit(approveTarget.id, {
+      await onSaveVisit(visit.id, {
         status: 'in_consultation',
         doctorCode: staff.code,
       });
-      setSelectedVisitId(approveTarget.id);
+      setSelectedVisitId(visit.id);
       setToast(
-        `Token ${formatToken(approveTarget.department, approveTarget.tokenNumber)} approved for examination. ${approveTarget.patient.fullName.split(/\s+/)[0]} is now in the cabin and shown on the TV display.`,
+        `Token ${formatToken(visit.department, visit.tokenNumber)} is now in the cabin for examination. ${visit.patient.fullName.split(/\s+/)[0]} is shown on the TV display.`,
       );
-      setApproveTarget(null);
-      setApproveNameInput('');
-      setApproveError('');
       goToPage('consult');
     } catch (err) {
-      setApproveError(err instanceof Error ? err.message : 'Unable to approve patient');
+      setToast(err instanceof Error ? err.message : 'Unable to start examination');
     } finally {
       setReviewBusy(false);
     }
@@ -716,8 +685,9 @@ export function DoctorWorkspace({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => openApprove(v)}
-                            className={`min-h-[34px] px-2.5 rounded-lg text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                            disabled={reviewBusy}
+                            onClick={() => void handleExaminePatient(v)}
+                            className={`min-h-[34px] px-2.5 rounded-lg text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
                               isDental
                                 ? 'bg-indigo-700 hover:bg-indigo-800'
                                 : 'bg-teal-700 hover:bg-teal-800'
@@ -728,8 +698,9 @@ export function DoctorWorkspace({
                           </button>
                           <button
                             type="button"
+                            disabled={reviewBusy}
                             onClick={() => setRejectTarget(v)}
-                            className="min-h-[34px] px-2.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            className="min-h-[34px] px-2.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                             Reject
@@ -844,18 +815,18 @@ export function DoctorWorkspace({
                     </span>
                     <>
                       <h3 className="text-base font-bold text-slate-900">
-                        Confirm Patient Name to Examine
+                        Confirm Patient Name
                       </h3>
                       <p className="text-xs text-slate-600 max-w-md mx-auto">
-                        Ask the patient their name. Check the name in this token list. Click Examine
-                        only when the name matches. Then examination starts and the TV display shows
-                        the patient in the cabin. If the name does not match, reject the patient.
+                        Ask the patient their name and check it in this token list. Click Examine if
+                        the name matches. Click Reject if it does not match. No typing is needed.
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={() => openApprove(selectedVisit)}
-                          className={`min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                          disabled={reviewBusy}
+                          onClick={() => void handleExaminePatient(selectedVisit)}
+                          className={`min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
                             isDental
                               ? 'bg-indigo-700 hover:bg-indigo-800'
                               : 'bg-teal-700 hover:bg-teal-800'
@@ -866,8 +837,9 @@ export function DoctorWorkspace({
                         </button>
                         <button
                           type="button"
+                          disabled={reviewBusy}
                           onClick={() => setRejectTarget(selectedVisit)}
-                          className="min-h-[42px] px-4 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[42px] px-4 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                         >
                           <X className="w-4 h-4" aria-hidden="true" />
                           Reject Patient
@@ -1441,82 +1413,6 @@ export function DoctorWorkspace({
               })}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Verify Patient Name & Approve Modal */}
-      {approveTarget && (
-        <div
-          className="animate-backdrop-in fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm patient name to approve"
-        >
-          <form
-            onSubmit={(e) => void handleApprovePatient(e)}
-            className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 space-y-4 animate-modal-pop text-xs"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900">Confirm Name to Examine</h3>
-              <button
-                type="button"
-                aria-label="Close approve dialog"
-                onClick={closeApprove}
-                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-            <p className="text-slate-600">
-              Ask the patient their full name for token{' '}
-              <strong className="font-mono-tabular text-slate-900">
-                {formatToken(approveTarget.department, approveTarget.tokenNumber)}
-              </strong>
-              . Type the name the patient says. Examination starts only when the name matches, and
-              the TV display shows the first name.
-            </p>
-            <div>
-              <label htmlFor="approve-patient-name" className="block font-medium text-slate-700 mb-1">
-                Patient's Full Name
-              </label>
-              <input
-                id="approve-patient-name"
-                type="text"
-                autoFocus
-                value={approveNameInput}
-                onChange={(e) => {
-                  setApproveNameInput(e.target.value);
-                  if (approveError) setApproveError('');
-                }}
-                placeholder="Type the name the patient tells you"
-                className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl"
-              />
-            </div>
-            {approveError && (
-              <div className="bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-red-700 font-medium">
-                {approveError}
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={closeApprove}
-                disabled={reviewBusy}
-                className="flex-1 min-h-[42px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-800 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={reviewBusy}
-                className={`flex-1 min-h-[42px] rounded-xl text-white font-semibold cursor-pointer ${
-                  isDental ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-teal-700 hover:bg-teal-800'
-                }`}
-              >
-                {reviewBusy ? 'Checking...' : 'Examine'}
-              </button>
-            </div>
-          </form>
         </div>
       )}
 
