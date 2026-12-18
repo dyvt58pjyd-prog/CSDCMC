@@ -813,7 +813,25 @@ export function DoctorWorkspace({
                   </div>
                 </div>
 
-                {selectedVisit.status !== 'in_consultation' &&
+                {selectedVisit.status === 'in_consultation' &&
+                selectedVisit.doctorCode !== staff.code ? (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3">
+                    <span
+                      className={`inline-flex items-center justify-center w-12 h-12 rounded-2xl ${
+                        isDental ? 'bg-indigo-50 text-indigo-700' : 'bg-teal-50 text-teal-700'
+                      }`}
+                    >
+                      <Stethoscope className="w-6 h-6" aria-hidden="true" />
+                    </span>
+                    <h3 className="text-base font-bold text-slate-900">
+                      Being Examined by {getDoctorShortName(selectedVisit.doctorCode)}
+                    </h3>
+                    <p className="text-xs text-slate-600 max-w-md mx-auto">
+                      This patient was approved by another doctor. Only the doctor who approved the
+                      patient can examine the patient. The TV display shows that doctor&apos;s name.
+                    </p>
+                  </div>
+                ) : selectedVisit.status !== 'in_consultation' &&
                 selectedVisit.status !== 'billing_pending' &&
                 selectedVisit.status !== 'completed' ? (
                   <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3">

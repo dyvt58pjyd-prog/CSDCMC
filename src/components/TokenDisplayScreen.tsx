@@ -182,10 +182,16 @@ export function TokenDisplayScreen() {
                   )}
                   {doc.currentPatientName && (
                     <>
-                      <div className="text-sm sm:text-base font-bold text-white mt-2 truncate">
+                      <div className="text-xl sm:text-3xl font-extrabold text-white mt-2 leading-tight break-words">
                         {doc.currentPatientName}
                       </div>
-                      <div className="text-xs text-slate-400 mt-1">
+                      <div className="text-sm sm:text-lg text-slate-200 font-semibold mt-2">
+                        Examining Doctor: {doc.name}
+                        <span className="block text-xs sm:text-sm font-normal text-slate-400">
+                          तपासणी करणारे डॉक्टर: {doc.name}
+                        </span>
+                      </div>
+                      <div className="text-xs sm:text-sm text-slate-400 mt-1">
                         Patient is now in the cabin / रुग्ण आता केबिनमध्ये आहे
                       </div>
                     </>

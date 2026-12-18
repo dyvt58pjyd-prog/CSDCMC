@@ -1,6 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BellRing, Check, Lock, Volume2, VolumeX } from 'lucide-react';
+import { Bell, BellRing, Check, Lock, Volume2, VolumeX } from 'lucide-react';
 import { playClinicChime, unlockClinicAudio } from './services/clinicAudio.ts';
+import {
+  getBrowserNotificationState,
+  requestBrowserNotificationPermission,
+  showBrowserNotification,
+  type BrowserNotificationState,
+} from './services/browserNotifications.ts';
+import { formatToken } from './utils/clinicLogic.ts';
 import type {
   AppointmentRecord,
   ClinicAlertRecord,
@@ -72,6 +79,9 @@ export default function App() {
   );
 
   const [soundMuted, setSoundMuted] = useState(false);
+  const [notificationPermission, setNotificationPermission] = useState<BrowserNotificationState>(
+    () => getBrowserNotificationState(),
+  );
   const [printState, setPrintState] = useState<{
     mode: 'rx' | 'receipt';
     visit: VisitRecord;
@@ -214,6 +224,10 @@ export default function App() {
           alert.alertType === 'urgent' ? 'urgent' : 'call',
           soundMutedRef.current,
         );
+        showBrowserNotification(`Alert from ${alert.senderName}`, {
+          body: alert.message,
+          tag: `clinic-alert-${alert.id}`,
+        });
       }
     },
     [isAlertRelevantForStaff],
@@ -252,6 +266,10 @@ export default function App() {
               seenVisitIdsRef.current.add(v.id);
               if (st?.role === 'doctor' && v.department === st.department) {
                 playClinicChime('checkin', soundMutedRef.current);
+                showBrowserNotification('New patient in queue', {
+                  body: `${formatToken(v.department, v.tokenNumber)} · ${v.patient.fullName}`,
+                  tag: `visit-${v.id}`,
+                });
               }
             }
           }
@@ -260,6 +278,10 @@ export default function App() {
               seenBillingInvoiceIdsRef.current.add(inv.id);
               if (st?.role === 'receptionist') {
                 playClinicChime('billing', soundMutedRef.current);
+                showBrowserNotification('Patient ready for billing', {
+                  body: `${inv.patient.fullName} is waiting at the billing counter.`,
+                  tag: `invoice-${inv.id}`,
+                });
               }
             }
           }
@@ -340,7 +362,15 @@ export default function App() {
             st?.role === 'doctor' &&
             updatedVisit.department === st.department
           ) {
-            playClinicChime('checkin', soundMutedRef.current);
+            const isNewVisit = !seenVisitIdsRef.current.has(updatedVisit.id);
+            seenVisitIdsRef.current.add(updatedVisit.id);
+            if (isNewVisit) {
+              playClinicChime('checkin', soundMutedRef.current);
+              showBrowserNotification('New patient in queue', {
+                body: `${formatToken(updatedVisit.department, updatedVisit.tokenNumber)} · ${updatedVisit.patient.fullName}`,
+                tag: `visit-${updatedVisit.id}`,
+              });
+            }
           }
         }
         setClinicData((prev) => {
@@ -392,8 +422,17 @@ export default function App() {
         if (st?.role === 'doctor' && updatedInv.department !== st.department) {
           return;
         }
-        if (updatedInv.status === 'unpaid' && st?.role === 'receptionist') {
+        if (
+          updatedInv.status === 'unpaid' &&
+          st?.role === 'receptionist' &&
+          !seenBillingInvoiceIdsRef.current.has(updatedInv.id)
+        ) {
+          seenBillingInvoiceIdsRef.current.add(updatedInv.id);
           playClinicChime('billing', soundMutedRef.current);
+          showBrowserNotification('Patient ready for billing', {
+            body: `${updatedInv.patient.fullName} is waiting at the billing counter.`,
+            tag: `invoice-${updatedInv.id}`,
+          });
         }
         setClinicData((prev) => {
           if (!prev) return prev;
@@ -504,6 +543,18 @@ export default function App() {
     setStaffToken(data.staffToken);
     navigateToPath(getDefaultPathForRole(data.staff.role));
     await loadWorkspace(data.staffToken);
+  };
+
+  const handleEnableNotifications = async () => {
+    unlockClinicAudio();
+    const result = await requestBrowserNotificationPermission();
+    setNotificationPermission(result);
+    if (result === 'granted') {
+      showBrowserNotification('Live notifications are on', {
+        body: 'You will get alerts for new tokens, billing, and doctor messages.',
+        tag: 'csdmc-notifications-on',
+      });
+    }
   };
 
   const handleLockSwitch = () => {
@@ -796,6 +847,48 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleEnableNotifications()}
+              aria-label={
+                notificationPermission === 'granted'
+                  ? 'Live notifications are on'
+                  : notificationPermission === 'denied'
+                    ? 'Notifications are blocked in browser settings'
+                    : 'Enable live notifications'
+              }
+              title={
+                notificationPermission === 'granted'
+                  ? 'Live notifications are on'
+                  : notificationPermission === 'denied'
+                    ? 'Notifications are blocked in browser settings'
+                    : 'Enable live notifications'
+              }
+              className={`tap-chip min-h-[38px] px-2.5 rounded-xl border inline-flex items-center gap-1.5 cursor-pointer ${
+                notificationPermission === 'granted'
+                  ? 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              <Bell
+                className={`w-4 h-4 ${
+                  notificationPermission === 'granted'
+                    ? 'text-emerald-600'
+                    : notificationPermission === 'denied'
+                      ? 'text-slate-400'
+                      : 'text-amber-600'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="hidden lg:inline text-xs font-semibold whitespace-nowrap">
+                {notificationPermission === 'granted'
+                  ? 'Notifications On'
+                  : notificationPermission === 'denied'
+                    ? 'Notifications Blocked'
+                    : 'Enable Notifications'}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
