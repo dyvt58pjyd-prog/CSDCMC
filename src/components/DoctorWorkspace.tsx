@@ -404,7 +404,7 @@ export function DoctorWorkspace({
       });
       setSelectedVisitId(approveTarget.id);
       setToast(
-        `Token ${formatToken(approveTarget.department, approveTarget.tokenNumber)} approved. ${approveTarget.patient.fullName} is now shown on the TV display.`,
+        `Token ${formatToken(approveTarget.department, approveTarget.tokenNumber)} approved. ${approveTarget.patient.fullName.split(/\s+/)[0]} is now in the cabin and shown on the TV display.`,
       );
       setApproveTarget(null);
       setApproveNameInput('');
@@ -813,7 +813,7 @@ export function DoctorWorkspace({
                         }`}
                       >
                         <Check className="w-4 h-4" aria-hidden="true" />
-                        Approve Patient
+                        Approve & Send to Cabin
                       </button>
                       <button
                         type="button"
@@ -1463,7 +1463,7 @@ export function DoctorWorkspace({
                   isDental ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-teal-700 hover:bg-teal-800'
                 }`}
               >
-                {reviewBusy ? 'Approving...' : 'Approve & Examine'}
+                {reviewBusy ? 'Approving...' : 'Approve & Send to Cabin'}
               </button>
             </div>
           </form>

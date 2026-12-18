@@ -157,9 +157,9 @@ export function TokenDisplayScreen() {
 
                 <div className="text-center py-3 rounded-2xl bg-slate-950/60 border border-white/10">
                   <div className="text-[11px] sm:text-xs uppercase tracking-[0.25em] text-slate-400 font-semibold">
-                    Now Serving
+                    Now in Cabin
                     <span className="block normal-case tracking-normal text-[12px] mt-0.5">
-                      आता बोलावले जात आहे
+                      आता केबिनमध्ये
                     </span>
                   </div>
                   {doc.currentToken != null ? (
@@ -181,9 +181,14 @@ export function TokenDisplayScreen() {
                     </>
                   )}
                   {doc.currentPatientName && (
-                    <div className="text-sm sm:text-base font-bold text-white mt-2 truncate">
-                      {doc.currentPatientName}
-                    </div>
+                    <>
+                      <div className="text-sm sm:text-base font-bold text-white mt-2 truncate">
+                        {doc.currentPatientName}
+                      </div>
+                      <div className="text-xs text-slate-400 mt-1">
+                        Patient is now in the cabin / रुग्ण आता केबिनमध्ये आहे
+                      </div>
+                    </>
                   )}
                 </div>
 

@@ -638,6 +638,25 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
 
         const targetStatus = body.sendToBilling ? 'billing_pending' : body.status;
 
+        // Only one patient can be in a cabin at a time. When a new patient enters the cabin,
+        // move any other in-consultation patient of the same doctor back to waiting.
+        if (targetStatus === 'in_consultation') {
+          const targetDoctorCode = body.doctorCode ?? existing.doctorCode;
+          const sameDayVisits = await listVisits(getTodayYmd());
+          for (const other of sameDayVisits) {
+            if (
+              other.id !== visitId &&
+              other.doctorCode === targetDoctorCode &&
+              other.status === 'in_consultation'
+            ) {
+              const movedBack = await updateVisitConsultation(other.id, { status: 'waiting' });
+              if (movedBack) {
+                broadcastEvent('visit:updated', movedBack);
+              }
+            }
+          }
+        }
+
         const updatedVisit = await updateVisitConsultation(visitId, {
           status: targetStatus,
           doctorCode: body.doctorCode,
@@ -1047,13 +1066,14 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           const docVisits = todayVisits.filter((v) => v.doctorCode === doc.code);
           const current = docVisits.find((v) => v.status === 'in_consultation') ?? null;
           const waiting = docVisits.filter((v) => v.status === 'waiting').slice(0, 6);
+          const firstName = (current?.patientName ?? '').trim().split(/\s+/)[0] || null;
           return {
             code: doc.code,
             name: doc.name,
             credentials: doc.credentials,
             department: doc.department,
             currentToken: current?.tokenNumber ?? null,
-            currentPatientName: current?.patientName ?? null,
+            currentPatientName: firstName,
             waitingTokens: waiting.map((v) => v.tokenNumber),
           };
         });

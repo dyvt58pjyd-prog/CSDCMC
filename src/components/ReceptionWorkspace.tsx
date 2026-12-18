@@ -88,6 +88,7 @@ interface ReceptionWorkspaceProps {
   }) => Promise<void>;
   onCheckInAppointment: (appointmentId: number) => Promise<void>;
   onCancelAppointment: (appointmentId: number) => Promise<void>;
+  onSendToCabin: (visitId: number) => Promise<VisitRecord>;
   onSendAlert: (payload: {
     targetRole: string;
     targetCode?: string;
@@ -114,6 +115,7 @@ export function ReceptionWorkspace({
   onBookAppointment,
   onCheckInAppointment,
   onCancelAppointment,
+  onSendToCabin,
   onOpenPrintRx,
   onOpenPrintReceipt,
 }: ReceptionWorkspaceProps) {
@@ -140,13 +142,15 @@ export function ReceptionWorkspace({
     [onNavigatePage],
   );
   const [patientSearch, setPatientSearch] = useState('');
-  const [selectedPatient, setSelectedPatient] = useState<PatientRecord | null>(patients[0] ?? null);
+  const [selectedPatient, setSelectedPatient] = useState<PatientRecord | null>(null);
   const [department, setDepartment] = useState<Department>('skin');
   const [doctorCode, setDoctorCode] = useState<string>('dr_rajanikant');
   const [visitType, setVisitType] = useState<'New' | 'Follow-up' | 'Procedure'>('New');
   const [checkInNotes, setCheckInNotes] = useState('');
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkInSuccess, setCheckInSuccess] = useState('');
+  const [queueBusyId, setQueueBusyId] = useState<number | null>(null);
+  const [queueError, setQueueError] = useState('');
 
   // New Patient Registration Modal
   const [showNewPatient, setShowNewPatient] = useState(false);
@@ -169,7 +173,7 @@ export function ReceptionWorkspace({
 
   const filteredPatients = useMemo(() => {
     const q = patientSearch.trim().toLowerCase();
-    if (!q) return patients.slice(0, 12);
+    if (!q) return [];
     return patients
       .filter(
         (p) =>
@@ -249,6 +253,40 @@ export function ReceptionWorkspace({
     } finally {
       setSavingPatient(false);
     }
+  };
+
+  const findNextWaiting = (current: VisitRecord) => {
+    const waiting = visits
+      .filter((v) => v.status === 'waiting' && v.id !== current.id && v.department === current.department)
+      .sort((a, b) => a.tokenNumber - b.tokenNumber);
+    return (
+      waiting.find((v) => v.doctorCode === current.doctorCode) ?? waiting[0] ?? null
+    );
+  };
+
+  const handleSendToCabin = async (visit: VisitRecord) => {
+    if (queueBusyId !== null) return;
+    setQueueBusyId(visit.id);
+    setQueueError('');
+    try {
+      const updated = await onSendToCabin(visit.id);
+      setCheckInSuccess(
+        `Token ${formatToken(updated.department, updated.tokenNumber)} (${updated.patient.fullName}) is now in the cabin. TV display is updated.`,
+      );
+    } catch (err) {
+      setQueueError(err instanceof Error ? err.message : 'Unable to send patient to cabin');
+    } finally {
+      setQueueBusyId(null);
+    }
+  };
+
+  const handleCallNextPatient = async (current: VisitRecord) => {
+    const next = findNextWaiting(current);
+    if (!next) {
+      setQueueError('No waiting patient is available in this section.');
+      return;
+    }
+    await handleSendToCabin(next);
   };
 
   const handleIssueToken = async () => {
@@ -396,7 +434,15 @@ export function ReceptionWorkspace({
               </div>
 
               <div className="max-h-44 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
-                {filteredPatients.map((p) => {
+                {!patientSearch.trim() ? (
+                  <p className="px-3 py-4 text-center text-xs text-slate-500">
+                    Type patient name, mobile number, UHID, or city to see matching patients.
+                  </p>
+                ) : filteredPatients.length === 0 ? (
+                  <p className="px-3 py-4 text-center text-xs text-slate-500">
+                    No matching patient found. Use + Register New for a new patient.
+                  </p>
+                ) : filteredPatients.map((p) => {
                   const active = selectedPatient?.id === p.id;
                   return (
                     <button
@@ -536,6 +582,11 @@ export function ReceptionWorkspace({
               </span>
             </div>
 
+            {queueError && (
+              <div className="mx-4 mt-3 px-3.5 py-2.5 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-800">
+                {queueError}
+              </div>
+            )}
             <div className="divide-y divide-slate-100">
               {visits.length === 0 ? (
                 <p className="p-8 text-center text-xs text-slate-500">
@@ -573,6 +624,30 @@ export function ReceptionWorkspace({
                         <span className="text-xs font-semibold text-slate-700">
                           {getStatusLabel(v.status)}
                         </span>
+                        {v.status === 'waiting' && (
+                          <button
+                            type="button"
+                            disabled={queueBusyId !== null}
+                            onClick={() => void handleSendToCabin(v)}
+                            className={`tap-chip min-h-[38px] px-3 py-1.5 rounded-lg text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                              v.department === 'skin'
+                                ? 'bg-teal-700 hover:bg-teal-800'
+                                : 'bg-indigo-700 hover:bg-indigo-800'
+                            }`}
+                          >
+                            {queueBusyId === v.id ? 'Sending...' : 'Send to Cabin'}
+                          </button>
+                        )}
+                        {v.status === 'in_consultation' && findNextWaiting(v) && (
+                          <button
+                            type="button"
+                            disabled={queueBusyId !== null}
+                            onClick={() => void handleCallNextPatient(v)}
+                            className="tap-chip min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {queueBusyId !== null ? 'Sending...' : 'Not Available - Call Next'}
+                          </button>
+                        )}
                         {v.status === 'billing_pending' && inv && (
                           <button
                             type="button"

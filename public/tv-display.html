@@ -343,11 +343,12 @@
       html += '  </div>';
 
       html += '  <div class="serving-box">';
-      html += '    <div class="serving-label">Now Serving<span class="mr-line mr">आता बोलावले जात आहे</span></div>';
+      html += '    <div class="serving-label">Now in Cabin<span class="mr-line mr">आता केबिनमध्ये</span></div>';
       if (doc.currentToken !== null && doc.currentToken !== undefined) {
         html += '    <div class="serving-token ' + (isDental ? 'token-dental' : 'token-skin') + '">' + esc(formatToken(doc.department, doc.currentToken)) + '</div>';
         if (doc.currentPatientName) {
           html += '    <div class="serving-name">' + esc(doc.currentPatientName) + '</div>';
+          html += '    <div class="free-note">Patient is now in the cabin<span class="mr-line mr">रुग्ण आता केबिनमध्ये आहे</span></div>';
         }
       } else {
         html += '    <div class="serving-token token-empty">--</div>';
