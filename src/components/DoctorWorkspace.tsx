@@ -148,6 +148,7 @@ export function DoctorWorkspace({
   onBookAppointment,
   onCheckInAppointment,
   onCancelAppointment,
+  onSendAlert,
   onGenerateCareSheet,
   onOpenPrintRx,
   onOpenPrintReceipt,
@@ -256,7 +257,14 @@ export function DoctorWorkspace({
   const visibleQueue = useMemo(() => {
     return visits.filter((v) => {
       if (v.department !== dept) return false;
-      if (v.status === 'rejected' || v.status === 'cancelled') return false;
+      if (
+        v.status === 'rejected' ||
+        v.status === 'cancelled' ||
+        v.status === 'billing_pending' ||
+        v.status === 'completed'
+      ) {
+        return false;
+      }
       if (isDental && queueFilter === 'all_dept') return true;
       return v.doctorCode === staff.code;
     });
@@ -389,8 +397,8 @@ export function DoctorWorkspace({
   const handleApprovePatient = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!approveTarget || reviewBusy) return;
-    if (approveTarget.status !== 'in_cabin') {
-      setApproveError('Reception must send this patient to the cabin first.');
+    if (approveTarget.status !== 'waiting' && approveTarget.status !== 'in_cabin') {
+      setApproveError('This patient is not waiting for examination.');
       return;
     }
     const expectedName = normalizePatientName(approveTarget.patient.fullName);
@@ -411,7 +419,7 @@ export function DoctorWorkspace({
       });
       setSelectedVisitId(approveTarget.id);
       setToast(
-        `Token ${formatToken(approveTarget.department, approveTarget.tokenNumber)} approved. ${approveTarget.patient.fullName.split(/\s+/)[0]} is now in the cabin and shown on the TV display.`,
+        `Token ${formatToken(approveTarget.department, approveTarget.tokenNumber)} approved for examination. ${approveTarget.patient.fullName.split(/\s+/)[0]} is now in the cabin and shown on the TV display.`,
       );
       setApproveTarget(null);
       setApproveNameInput('');
@@ -466,6 +474,18 @@ export function DoctorWorkspace({
         notes,
         sendToBilling,
       });
+      if (sendToBilling) {
+        setSelectedVisitId(null);
+        try {
+          await onSendAlert({
+            targetRole: 'reception',
+            alertType: 'urgent',
+            message: `Token ${formatToken(updated.department, updated.tokenNumber)} (${updated.patient.fullName}) is sent to billing. Please send the next patient.`,
+          });
+        } catch {
+          // Billing is already saved; alert failure must not undo it.
+        }
+      }
       setToast(
         sendToBilling
           ? `Token ${formatToken(updated.department, updated.tokenNumber)} sent to Reception Billing!`
@@ -692,7 +712,7 @@ export function DoctorWorkspace({
                           {v.patient.city}
                         </span>
                       </button>
-                      {v.status === 'in_cabin' && (
+                      {(v.status === 'waiting' || v.status === 'in_cabin') && (
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
@@ -704,7 +724,7 @@ export function DoctorWorkspace({
                             }`}
                           >
                             <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                            Approve
+                            Examine
                           </button>
                           <button
                             type="button"
@@ -804,50 +824,38 @@ export function DoctorWorkspace({
                     >
                       <Stethoscope className="w-6 h-6" aria-hidden="true" />
                     </span>
-                    {selectedVisit.status === 'in_cabin' ? (
-                      <>
-                        <h3 className="text-base font-bold text-slate-900">
-                          Verify Patient Name in Token List
-                        </h3>
-                        <p className="text-xs text-slate-600 max-w-md mx-auto">
-                          Ask the patient their name. Check the name in this token list. Approve only
-                          when the name matches. Then examination starts and the TV display shows the
-                          patient in the cabin. If the name does not match, reject the patient.
-                        </p>
-                        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => openApprove(selectedVisit)}
-                            className={`min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                              isDental
-                                ? 'bg-indigo-700 hover:bg-indigo-800'
-                                : 'bg-teal-700 hover:bg-teal-800'
-                            }`}
-                          >
-                            <Check className="w-4 h-4" aria-hidden="true" />
-                            Approve & Start Examination
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setRejectTarget(selectedVisit)}
-                            className="min-h-[42px] px-4 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <X className="w-4 h-4" aria-hidden="true" />
-                            Reject Patient
-                          </button>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <h3 className="text-base font-bold text-slate-900">
-                          Waiting for Reception
-                        </h3>
-                        <p className="text-xs text-slate-600 max-w-md mx-auto">
-                          Reception has not sent this patient to the cabin yet. Ask reception to send
-                          the patient to the cabin. Then verify the patient name and approve.
-                        </p>
-                      </>
-                    )}
+                    <>
+                      <h3 className="text-base font-bold text-slate-900">
+                        Confirm Patient Name to Examine
+                      </h3>
+                      <p className="text-xs text-slate-600 max-w-md mx-auto">
+                        Ask the patient their name. Check the name in this token list. Click Examine
+                        only when the name matches. Then examination starts and the TV display shows
+                        the patient in the cabin. If the name does not match, reject the patient.
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => openApprove(selectedVisit)}
+                          className={`min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                            isDental
+                              ? 'bg-indigo-700 hover:bg-indigo-800'
+                              : 'bg-teal-700 hover:bg-teal-800'
+                          }`}
+                        >
+                          <Check className="w-4 h-4" aria-hidden="true" />
+                          Examine
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRejectTarget(selectedVisit)}
+                          className="min-h-[42px] px-4 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" aria-hidden="true" />
+                          Reject Patient
+                        </button>
+                      </div>
+                    </>
                   </div>
                 ) : (
                   <>
@@ -1431,7 +1439,7 @@ export function DoctorWorkspace({
             className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 space-y-4 animate-modal-pop text-xs"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900">Confirm Patient Name</h3>
+              <h3 className="text-base font-bold text-slate-900">Confirm Name to Examine</h3>
               <button
                 type="button"
                 aria-label="Close approve dialog"
@@ -1446,8 +1454,8 @@ export function DoctorWorkspace({
               <strong className="font-mono-tabular text-slate-900">
                 {formatToken(approveTarget.department, approveTarget.tokenNumber)}
               </strong>
-              . Type the name the patient says. Approval starts the examination and shows the name
-              on the TV display.
+              . Type the name the patient says. Examination starts only when the name matches, and
+              the TV display shows the first name.
             </p>
             <div>
               <label htmlFor="approve-patient-name" className="block font-medium text-slate-700 mb-1">
@@ -1487,7 +1495,7 @@ export function DoctorWorkspace({
                   isDental ? 'bg-indigo-700 hover:bg-indigo-800' : 'bg-teal-700 hover:bg-teal-800'
                 }`}
               >
-                {reviewBusy ? 'Approving...' : 'Approve & Start Examination'}
+                {reviewBusy ? 'Checking...' : 'Examine'}
               </button>
             </div>
           </form>

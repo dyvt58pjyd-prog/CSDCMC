@@ -1048,34 +1048,6 @@ export default function App() {
             onBookAppointment={bookAppointment}
             onCheckInAppointment={checkInAppointment}
             onCancelAppointment={cancelAppointment}
-            onSendToCabin={async (visitId) => {
-              const res = await staffFetch(`/api/visits/${visitId}`, {
-                method: 'PATCH',
-                body: JSON.stringify({ status: 'in_cabin' }),
-              });
-              const data = (await res.json()) as { visit?: VisitRecord; error?: string };
-              if (!res.ok || !data.visit) {
-                throw new Error(data.error || 'Unable to send patient to cabin');
-              }
-              const updated = data.visit;
-              setClinicData((prev) => {
-                if (!prev) return prev;
-                return {
-                  ...prev,
-                  visits: prev.visits.map((v) => {
-                    if (v.id === updated.id) return updated;
-                    if (
-                      v.doctorCode === updated.doctorCode &&
-                      (v.status === 'in_consultation' || v.status === 'in_cabin')
-                    ) {
-                      return { ...v, status: 'waiting' as const };
-                    }
-                    return v;
-                  }),
-                };
-              });
-              return updated;
-            }}
             onSendAlert={sendClinicAlert}
             onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
             onOpenPrintReceipt={(visit, invoice) =>
