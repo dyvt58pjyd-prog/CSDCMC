@@ -49,6 +49,19 @@ function playTone(
   osc.stop(now + durationSec + 0.02);
 }
 
+function playBellNote(
+  ctx: AudioContext,
+  freq: number,
+  startOffsetSec: number,
+  durationSec: number,
+  peakGain: number,
+) {
+  // Bell-like tone: strong fundamental + quiet octave harmonic for a clear "ting tong" ring.
+  playTone(ctx, freq, startOffsetSec, durationSec, peakGain, 'triangle');
+  playTone(ctx, freq * 2, startOffsetSec, durationSec * 0.6, peakGain * 0.28, 'sine');
+  playTone(ctx, freq * 3, startOffsetSec, durationSec * 0.35, peakGain * 0.12, 'sine');
+}
+
 export function playClinicChime(kind: ClinicChimeKind, muted = false): void {
   if (muted) return;
   try {
@@ -63,10 +76,11 @@ export function playClinicChime(kind: ClinicChimeKind, muted = false): void {
       playTone(ctx, 659.25, 0, 0.22, 0.18, 'triangle');
       playTone(ctx, 880.0, 0.18, 0.34, 0.2, 'triangle');
     } else if (kind === 'urgent') {
-      // Crisp 3-pulse priority alert
-      playTone(ctx, 880.0, 0, 0.15, 0.22, 'triangle');
-      playTone(ctx, 987.77, 0.16, 0.15, 0.22, 'triangle');
-      playTone(ctx, 1174.66, 0.32, 0.3, 0.24, 'triangle');
+      // Loud "ting tong" two-tone bell for next-patient / priority alerts.
+      playBellNote(ctx, 1318.51, 0, 0.7, 0.62);
+      playBellNote(ctx, 987.77, 0.34, 0.95, 0.62);
+      playBellNote(ctx, 1318.51, 1.15, 0.7, 0.55);
+      playBellNote(ctx, 987.77, 1.49, 0.95, 0.55);
     } else if (kind === 'checkin') {
       // Soft ascending patient arrival chime (C5 -> G5)
       playTone(ctx, 523.25, 0, 0.16, 0.14, 'sine');
