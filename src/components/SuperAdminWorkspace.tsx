@@ -683,121 +683,16 @@ export function SuperAdminWorkspace({
                       WhatsApp Auto-Send (Bill PDF + Prescription PDF)
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      Automatically sends both PDFs in the background when a bill is marked paid.
+                      Direct WhatsApp Sharing enabled — no Meta Business API required.
                     </p>
                   </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${
-                      whatsappConfigured
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : 'bg-amber-50 text-amber-800 border border-amber-200'
-                    }`}
-                  >
-                    {whatsappConfigured
-                      ? `Connected (${whatsappSource === 'env' ? 'Env' : 'Settings'})`
-                      : 'Setup Needed'}
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    Direct Share Active
                   </span>
                 </div>
-
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={whatsappAutoSend}
-                    onChange={(e) => setWhatsappAutoSend(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300"
-                  />
-                  Auto-send Bill PDF &amp; Prescription PDF to patient&apos;s WhatsApp after payment
-                </label>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  <div>
-                    <label htmlFor="wa-phone-id" className="block font-medium text-slate-700 mb-1">
-                      Phone Number ID (Meta)
-                    </label>
-                    <input
-                      id="wa-phone-id"
-                      type="text"
-                      value={whatsappPhoneNumberId}
-                      onChange={(e) => setWhatsappPhoneNumberId(e.target.value)}
-                      placeholder="e.g. 123456789012345"
-                      className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="wa-token" className="block font-medium text-slate-700 mb-1">
-                      Permanent Access Token {whatsappTokenSet ? '(Saved)' : ''}
-                    </label>
-                    <input
-                      id="wa-token"
-                      type="password"
-                      value={whatsappAccessToken}
-                      onChange={(e) => setWhatsappAccessToken(e.target.value)}
-                      placeholder={whatsappTokenSet ? 'Leave blank to keep saved token' : 'EAAG...'}
-                      className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="wa-cc" className="block font-medium text-slate-700 mb-1">
-                      Default Country Code
-                    </label>
-                    <input
-                      id="wa-cc"
-                      type="text"
-                      value={whatsappCountryCode}
-                      onChange={(e) => setWhatsappCountryCode(e.target.value.replace(/\D/g, ''))}
-                      maxLength={4}
-                      placeholder="91"
-                      className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
-                    />
-                  </div>
-                </div>
-
-                {whatsappLogs.length > 0 && (
-                  <div className="pt-2">
-                    <div className="text-[11px] font-semibold text-slate-700 mb-1.5">
-                      Recent WhatsApp PDF Deliveries
-                    </div>
-                    <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-xl">
-                      <table className="w-full text-[11px] border-collapse">
-                        <thead className="bg-slate-50 text-slate-600 sticky top-0">
-                          <tr>
-                            <th className="py-1.5 px-2.5 text-left font-semibold">Patient</th>
-                            <th className="py-1.5 px-2.5 text-left font-semibold">Phone</th>
-                            <th className="py-1.5 px-2.5 text-left font-semibold">PDF</th>
-                            <th className="py-1.5 px-2.5 text-left font-semibold">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {whatsappLogs.map((log) => (
-                            <tr key={log.id} className="border-t border-slate-100">
-                              <td className="py-1.5 px-2.5 font-medium text-slate-800">{log.patientName}</td>
-                              <td className="py-1.5 px-2.5 font-mono-tabular text-slate-600">{log.phone}</td>
-                              <td className="py-1.5 px-2.5 uppercase text-slate-600">{log.docType}</td>
-                              <td className="py-1.5 px-2.5">
-                                <span
-                                  title={log.errorMessage || ''}
-                                  className={`font-semibold ${
-                                    log.status === 'sent'
-                                      ? 'text-emerald-700'
-                                      : log.status === 'not_configured'
-                                        ? 'text-amber-700'
-                                        : 'text-rose-700'
-                                  }`}
-                                >
-                                  {log.status === 'sent'
-                                    ? 'Sent'
-                                    : log.status === 'not_configured'
-                                      ? 'Not configured'
-                                      : 'Failed'}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Click <strong>Share on WhatsApp</strong> on any Receipt, Prescription (Rx), Appointment, or Follow-Up. The patient&apos;s mobile number is picked automatically from their record and opened directly in WhatsApp with the full formatted message.
+                </p>
               </div>
 
               {upiFeedback && (

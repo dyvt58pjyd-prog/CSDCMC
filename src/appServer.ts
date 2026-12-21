@@ -1094,16 +1094,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           `Invoice ${updatedInvoice.invoiceNumber} (${updatedInvoice.patient.fullName}): ₹${updatedInvoice.paidAmount} paid by ${updatedInvoice.paymentMode}, discount ₹${updatedInvoice.discount}, total ₹${updatedInvoice.total}, status ${updatedInvoice.status}.`,
         );
 
-        let whatsapp: Awaited<ReturnType<typeof dispatchWhatsAppBundle>> = null;
-        if (updatedInvoice.status === 'paid' && updatedVisit) {
-          const settings = await getClinicSettings();
-          const waConfig = resolveWhatsAppConfig(settings);
-          if (waConfig.autoSend) {
-            whatsapp = await dispatchWhatsAppBundle(updatedInvoice, updatedVisit, req.staff);
-          }
-        }
-
-        res.json({ invoice: updatedInvoice, visit: updatedVisit, whatsapp });
+        res.json({ invoice: updatedInvoice, visit: updatedVisit, whatsapp: null });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to settle payment';
         res.status(500).json({ error: message });

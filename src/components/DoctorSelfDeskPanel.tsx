@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   CreditCard,
   IndianRupee,
+  MessageCircle,
   Printer,
   Search,
   UserPlus,
@@ -17,6 +18,7 @@ import type {
   VisitRecord,
 } from '../types/clinic.ts';
 import { formatInr, formatToken } from '../utils/clinicLogic.ts';
+import { buildReceiptWhatsAppMessage, openWhatsAppShare } from '../utils/whatsappShare.ts';
 import { UpiQrCard } from './UpiQrCard.tsx';
 
 interface DoctorSelfDeskPanelProps {
@@ -484,6 +486,21 @@ export function DoctorSelfDeskPanel({
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 font-bold"
                       >
                         <Printer className="h-3.5 w-3.5" /> Print Rx
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const msg = buildReceiptWhatsAppMessage({
+                            visit: lastPaid.visit!,
+                            invoice: lastPaid.invoice,
+                            doctor,
+                            activeProfile,
+                          });
+                          openWhatsAppShare(lastPaid.visit!.patient.phone, msg);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#25D366] text-white font-bold"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" /> Share Receipt on WhatsApp
                       </button>
                     </div>
                   )}

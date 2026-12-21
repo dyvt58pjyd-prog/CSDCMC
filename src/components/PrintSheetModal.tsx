@@ -1,7 +1,13 @@
 import { useState } from 'react';
-import { Download, Loader2, Printer, Send, X } from 'lucide-react';
+import { Download, Loader2, MessageCircle, Printer, X } from 'lucide-react';
 import type { ClinicProfileRecord, InvoiceRecord, StaffProfile, VisitRecord } from '../types/clinic.ts';
 import { formatInr, formatToken } from '../utils/clinicLogic.ts';
+import {
+  buildPrescriptionWhatsAppMessage,
+  buildReceiptWhatsAppMessage,
+  normalizeWhatsAppPhone,
+  openWhatsAppShare,
+} from '../utils/whatsappShare.ts';
 import { UpiQrCard } from './UpiQrCard.tsx';
 
 interface PrintSheetModalProps {
@@ -24,7 +30,6 @@ export function PrintSheetModal({
   onClose,
 }: PrintSheetModalProps) {
   const [downloadingPdf, setDownloadingPdf] = useState(false);
-  const [sendingWa, setSendingWa] = useState(false);
   const [waStatus, setWaStatus] = useState<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
   const handleDownloadPdf = async () => {
@@ -63,52 +68,27 @@ export function PrintSheetModal({
     }
   };
 
-  const handleSendWhatsApp = async () => {
-    if (!staffFetch || !invoice) return;
-    setSendingWa(true);
+  const handleShareWhatsApp = () => {
     setWaStatus(null);
-    try {
-      const res = await staffFetch(`/api/invoices/${invoice.id}/send-whatsapp`, {
-        method: 'POST',
-      });
-      const data = (await res.json()) as {
-        whatsapp?: {
-          configured?: boolean;
-          phone?: string;
-          sentCount?: number;
-          totalCount?: number;
-          results?: Array<{ docType: string; status: string; errorMessage?: string }>;
-        };
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(data.error || 'WhatsApp send failed');
-      }
-      const wa = data.whatsapp;
-      if (!wa?.configured) {
-        setWaStatus({
-          kind: 'warn',
-          text: 'WhatsApp Cloud API not configured yet. Add credentials in Super Admin -> Settings.',
-        });
-      } else if ((wa.sentCount ?? 0) === 2) {
-        setWaStatus({
-          kind: 'ok',
-          text: `Bill PDF & Rx PDF sent to WhatsApp (+${wa.phone}).`,
-        });
-      } else {
-        const reason = wa.results?.find((r) => r.status !== 'sent')?.errorMessage || 'Check delivery log';
-        setWaStatus({
-          kind: 'err',
-          text: `Sent ${wa.sentCount ?? 0}/2 PDFs: ${reason}`,
-        });
-      }
-    } catch (error) {
+    const waPhone = normalizeWhatsAppPhone(visit.patient.phone);
+    if (!waPhone) {
       setWaStatus({
-        kind: 'err',
-        text: error instanceof Error ? error.message : 'WhatsApp send failed',
+        kind: 'warn',
+        text: 'No mobile number found on this patient record. Please add a WhatsApp number first.',
       });
-    } finally {
-      setSendingWa(false);
+      return;
+    }
+    const doctorInfo = staffList.find((s) => s.code === visit.doctorCode);
+    const message =
+      mode === 'receipt' && invoice
+        ? buildReceiptWhatsAppMessage({ visit, invoice, doctor: doctorInfo, activeProfile })
+        : buildPrescriptionWhatsAppMessage({ visit, doctor: doctorInfo, activeProfile });
+    const opened = openWhatsAppShare(visit.patient.phone, message);
+    if (opened) {
+      setWaStatus({
+        kind: 'ok',
+        text: `Opening WhatsApp for +${waPhone} with ${mode === 'receipt' ? 'Receipt' : 'Prescription'} details.`,
+      });
     }
   };
 
@@ -148,21 +128,15 @@ export function PrintSheetModal({
                 PDF
               </button>
             )}
-            {staffFetch && invoice && (
-              <button
-                type="button"
-                onClick={() => void handleSendWhatsApp()}
-                disabled={sendingWa}
-                className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {sendingWa ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                )}
-                Send Bill+Rx
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              className="px-3 py-2 rounded-lg bg-[#25D366] hover:bg-[#1fb858] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              title={`Share on WhatsApp (${visit.patient.phone || 'no number'})`}
+            >
+              <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              Share on WhatsApp
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
