@@ -10,6 +10,7 @@ import {
   IndianRupee,
   LayoutDashboard,
   Lock,
+  Menu,
   MessageSquareText,
   Monitor,
   Plane,
@@ -45,6 +46,7 @@ import { ClinicProfilesModal } from './components/ClinicProfilesModal.tsx';
 import { DoctorSelfDeskPanel } from './components/DoctorSelfDeskPanel.tsx';
 import { PractoCalendar } from './components/PractoCalendar.tsx';
 import { PractoDashboard } from './components/PractoDashboard.tsx';
+import { PractoSidebar } from './components/PractoSidebar.tsx';
 import { ReportsAndExpensesPanel } from './components/ReportsAndExpensesPanel.tsx';
 import { CommunicationsPanel } from './components/CommunicationsPanel.tsx';
 const DoctorWorkspace = lazy(() =>
@@ -123,6 +125,14 @@ export default function App() {
   const [showProfilesModal, setShowProfilesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
   const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'reports' | 'communications'>('dashboard');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('clinic_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const seenAlertIdsRef = useRef<Set<number>>(new Set());
   const seenVisitIdsRef = useRef<Set<number>>(new Set());
@@ -896,6 +906,14 @@ export default function App() {
       <header className="bg-[#28328c] text-white px-3 sm:px-5 h-14 flex items-center sticky top-0 z-30 shadow-sm">
         <div className="w-full flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="Open clinic menu"
+              className="md:hidden p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
             <span className="shrink-0 bg-white rounded-lg p-0.5">
               <ClinicLogo size={28} />
             </span>
@@ -1025,57 +1043,46 @@ export default function App() {
       </header>
 
       <div className="flex flex-1 min-h-0">
-        {/* Desktop Practo Ray Left Rail */}
-        <aside className="hidden md:flex w-[76px] shrink-0 flex-col items-center gap-1.5 bg-white border-r border-[#e2e6ec] py-3 sticky top-14 h-[calc(100dvh-3.5rem)]">
-          {[
-            { id: 'dashboard' as const, label: 'Home', icon: Home },
-            { id: 'workspace' as const, label: 'Desk', icon: LayoutDashboard },
-            { id: 'calendar' as const, label: 'Calendar', icon: CalendarIcon },
-            { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
-            { id: 'communications' as const, label: 'Comms', icon: MessageSquareText },
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = practoView === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setPractoView(item.id)}
-                className={`w-[62px] py-2 rounded-xl flex flex-col items-center gap-1 text-[10px] font-bold transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[#e8f6fd] text-[#199fd9]'
-                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-
-          <div className="w-10 h-px bg-[#e2e6ec] my-1" />
-
-          <button
-            type="button"
-            onClick={() => setShowProfilesModal(true)}
-            className="w-[62px] py-2 rounded-xl flex flex-col items-center gap-1 text-[10px] font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
-            title="Primary & Visiting Clinic Profiles"
-          >
-            <Building2 className="w-5 h-5" />
-            <span>Profiles</span>
-          </button>
-
-          <a
-            href="/display"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-[62px] py-2 rounded-xl flex flex-col items-center gap-1 text-[10px] font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-            title="Open Waiting Room TV Display"
-          >
-            <Monitor className="w-5 h-5" />
-            <span>TV Screen</span>
-          </a>
-        </aside>
+        <PractoSidebar
+          activeView={practoView}
+          onSelectView={setPractoView}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => {
+            setSidebarCollapsed((prev) => {
+              const next = !prev;
+              try {
+                window.localStorage.setItem('clinic_sidebar_collapsed', next ? '1' : '0');
+              } catch {
+                // Ignore storage errors
+              }
+              return next;
+            });
+          }}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+          activeStaff={activeStaff}
+          activeProfile={activeClinicProfile}
+          liveQueueCount={
+            clinicData.visits.filter(
+              (v) =>
+                v.visitDate === clinicData.clinic.today &&
+                (v.status === 'waiting' || v.status === 'in_cabin' || v.status === 'in_consultation'),
+            ).length
+          }
+          todayApptCount={
+            clinicData.appointments.filter(
+              (a) => a.appointmentDate === clinicData.clinic.today && a.status !== 'cancelled',
+            ).length
+          }
+          unpaidCount={clinicData.invoices.filter((i) => i.status !== 'paid').length}
+          syncLabel={syncLabel}
+          syncHealthy={syncHealthy}
+          onOpenProfiles={() => setShowProfilesModal(true)}
+          onOpenDoctorDesk={
+            activeStaff.role === 'doctor' ? (tab) => setDoctorDeskTab(tab) : undefined
+          }
+          onLockSwitch={handleLockSwitch}
+        />
 
         <main className="flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3 sm:px-5 pt-4 pb-24 md:pb-6 space-y-4">
         {/* Live Intercom Alert Banner */}
