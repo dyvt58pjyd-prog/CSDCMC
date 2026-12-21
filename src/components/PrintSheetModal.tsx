@@ -177,15 +177,18 @@ export function PrintSheetModal({
           <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b-2 border-[#28328c]">
             <div>
               <div className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#199fd9] mb-0.5">
-                {mode === 'rx' ? 'Medical Prescription' : 'Official Payment Receipt'}
+                {visit.department === 'dental'
+                  ? 'Dental Care Department'
+                  : 'Dermatology & Cosmetology Department'}{' '}
+                · {mode === 'rx' ? 'Medical Prescription' : 'Official Payment Receipt'}
               </div>
               <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#28328c] leading-tight">
                 {activeProfile?.name || 'Chaudhari Skin & Dental Care Multispeciality Clinic'}
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                {activeProfile
-                  ? `${activeProfile.address || activeProfile.city}${activeProfile.tagline ? ` · ${activeProfile.tagline}` : ''}${activeProfile.phone ? ` · Ph: ${activeProfile.phone}` : ''}`
-                  : 'Khamgaon, Dist. Buldhana, Maharashtra · Skin & Cosmetology · Multispeciality Dental Care'}
+                {activeProfile?.address && activeProfile.address !== 'Khamgaon, Buldhana District, Maharashtra'
+                  ? `${activeProfile.address}${activeProfile.phone ? ` · Ph: ${activeProfile.phone}` : ''}`
+                  : `Shriram Chowk, Farshi Road, near Dr. Chande Clinic, Shivalay Vihar, Khamgaon, Maharashtra 444303${activeProfile?.phone ? ` · Ph: ${activeProfile.phone}` : ''}`}
               </p>
               {activeProfile?.profileType === 'visiting' && (
                 <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700 mt-0.5">
@@ -195,7 +198,10 @@ export function PrintSheetModal({
             </div>
             <div className="text-left sm:text-right">
               <div className="text-sm font-extrabold text-slate-900">{doctor?.name ?? visit.doctorCode}</div>
-              <div className="text-xs text-slate-600">{doctor?.credentials}</div>
+              <div className="text-xs font-medium text-slate-600">{doctor?.credentials}</div>
+              <div className="text-[11px] text-slate-500">
+                {visit.department === 'dental' ? 'Dental Specialist' : 'Skin & Cosmetology Specialist'}
+              </div>
               <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#e8f6fd] border border-[#199fd9]/30 px-2.5 py-0.5 text-[11px] font-bold font-mono-tabular text-[#0c5d82]">
                 {visit.department === 'skin' ? 'Skin OPD' : 'Dental OPD'} · {formatToken(visit.department, visit.tokenNumber)}
               </div>

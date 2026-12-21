@@ -119,7 +119,7 @@ export async function ensurePractoTables(): Promise<void> {
               'Multispeciality Dermatology & Dental Care',
               'primary',
               'Khamgaon',
-              'Khamgaon, Buldhana District, Maharashtra',
+              'Shriram Chowk, Farshi Road, near Dr. Chande Clinic, Shivalay Vihar, Khamgaon, Maharashtra 444303',
               '',
               '',
               '10:00 AM - 2:00 PM | 5:30 PM - 8:30 PM',

@@ -107,7 +107,10 @@ export function CertificatesModal({
 
   const clinicName = activeProfile?.name || 'Chaudhari Skin & Dental Care Clinic';
   const clinicCity = activeProfile?.city || 'Khamgaon';
-  const clinicAddress = activeProfile?.address || `${clinicCity}, Maharashtra`;
+  const clinicAddress =
+    activeProfile?.address && activeProfile.address !== 'Khamgaon, Buldhana District, Maharashtra'
+      ? activeProfile.address
+      : 'Shriram Chowk, Farshi Road, near Dr. Chande Clinic, Shivalay Vihar, Khamgaon, Maharashtra 444303';
   const clinicPhone = activeProfile?.phone || '';
   const daysCount = diffDaysInclusive(fromDate, toDate);
   const certRefNo = `CSDC/${issueDate.slice(0, 4)}/${(patient?.uhid || '0000').split('-').pop() || '0000'}`;
