@@ -339,9 +339,44 @@ export default function App() {
     };
   }, []);
 
+  const goPractoView = useCallback(
+    (nextView: 'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications') => {
+      setPractoView((cur) => {
+        if (cur !== nextView && typeof window !== 'undefined') {
+          try {
+            window.history.pushState(
+              { ...(window.history.state || {}), practoView: nextView },
+              '',
+              window.location.href,
+            );
+          } catch {
+            // Ignore history errors in restricted browsers
+          }
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return nextView;
+      });
+    },
+    [],
+  );
+
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (event: PopStateEvent) => {
       setPathname(`${window.location.pathname}${window.location.search}`);
+      const st = event.state as { practoView?: string } | null;
+      const pv = st?.practoView;
+      if (
+        pv === 'dashboard' ||
+        pv === 'workspace' ||
+        pv === 'calendar' ||
+        pv === 'patients' ||
+        pv === 'reports' ||
+        pv === 'communications'
+      ) {
+        setPractoView(pv);
+      } else {
+        setPractoView('dashboard');
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -1153,7 +1188,7 @@ export default function App() {
       <div className="flex flex-1 min-h-0">
         <PractoSidebar
           activeView={practoView}
-          onSelectView={setPractoView}
+          onSelectView={goPractoView}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => {
             setSidebarCollapsed((prev) => {
@@ -1250,7 +1285,7 @@ export default function App() {
             invoices={clinicData.invoices}
             appointments={clinicData.appointments}
             activeProfile={activeClinicProfile}
-            onGoView={(view) => setPractoView(view)}
+            onGoView={(view) => goPractoView(view)}
             onOpenProfiles={() => setShowProfilesModal(true)}
             onOpenDoctorDesk={
               activeStaff.role === 'doctor' ? (tab) => setDoctorDeskTab(tab) : undefined
@@ -1604,8 +1639,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  setPractoView(item.id);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  goPractoView(item.id);
                 }}
                 className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold transition-colors ${
                   active ? 'text-[#199fd9]' : 'text-slate-500'
