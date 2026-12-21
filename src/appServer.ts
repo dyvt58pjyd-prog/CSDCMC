@@ -419,7 +419,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           listPublicStaffProfiles(),
           listClinicalTemplates(),
           listVisits(today),
-          listPatients(),
+          listPatients(undefined, doctorDept),
           listInvoices(),
           listAppointments(),
           listClinicAlerts(),
@@ -526,7 +526,12 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         req.query['department'] === 'skin' || req.query['department'] === 'dental'
           ? req.query['department']
           : undefined;
-      const rows = await listPatients(search, queryDept);
+      const enforcedDept =
+        req.staff?.role === 'doctor' &&
+        (req.staff.department === 'skin' || req.staff.department === 'dental')
+          ? req.staff.department
+          : queryDept;
+      const rows = await listPatients(search, enforcedDept);
       res.json({ patients: rows });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to fetch patients';

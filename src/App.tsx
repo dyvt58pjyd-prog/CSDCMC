@@ -1235,6 +1235,12 @@ export default function App() {
             patients={clinicData.patients}
             visits={clinicData.visits}
             appointments={clinicData.appointments}
+            lockedDepartment={
+              activeStaff.role === 'doctor' &&
+              (activeStaff.department === 'skin' || activeStaff.department === 'dental')
+                ? activeStaff.department
+                : undefined
+            }
             onFetchPatientHistory={fetchPatientHistory}
             onUpdatePatient={updatePatientRecord}
             onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}

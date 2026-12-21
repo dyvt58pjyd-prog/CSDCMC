@@ -117,6 +117,7 @@ export async function listPatients(search?: string, department?: 'skin' | 'denta
       ? or(
           sql`exists (select 1 from ${visits} where ${visits.patientId} = ${patients.id} and ${visits.department} = ${department})`,
           sql`exists (select 1 from ${appointments} where ${appointments.patientId} = ${patients.id} and ${appointments.department} = ${department})`,
+          sql`exists (select 1 from ${invoices} where ${invoices.patientId} = ${patients.id} and ${invoices.department} = ${department})`,
         )
       : undefined;
 
