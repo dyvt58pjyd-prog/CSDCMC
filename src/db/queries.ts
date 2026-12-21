@@ -182,19 +182,27 @@ export async function createPatient(input: {
 
     const { exactMatch } = findDuplicatePatientMatches(candidates, cleanPhone, input.fullName);
     if (exactMatch) {
+      const enrichPatch: Partial<{
+        address: string;
+        allergies: string;
+        medicalHistory: string;
+      }> = {
+        ...(input.address?.trim() && !exactMatch.address
+          ? { address: input.address.trim() }
+          : {}),
+        ...(input.allergies?.trim() && !exactMatch.allergies
+          ? { allergies: input.allergies.trim() }
+          : {}),
+        ...(input.medicalHistory?.trim() && !exactMatch.medicalHistory
+          ? { medicalHistory: input.medicalHistory.trim() }
+          : {}),
+      };
+      if (Object.keys(enrichPatch).length === 0) {
+        return { patient: exactMatch, reusedExisting: true };
+      }
       const enriched = await db
         .update(patients)
-        .set({
-          ...(input.address?.trim() && !exactMatch.address
-            ? { address: input.address.trim() }
-            : {}),
-          ...(input.allergies?.trim() && !exactMatch.allergies
-            ? { allergies: input.allergies.trim() }
-            : {}),
-          ...(input.medicalHistory?.trim() && !exactMatch.medicalHistory
-            ? { medicalHistory: input.medicalHistory.trim() }
-            : {}),
-        })
+        .set(enrichPatch)
         .where(eq(patients.id, exactMatch.id))
         .returning();
       return { patient: enriched[0] ?? exactMatch, reusedExisting: true };
@@ -253,18 +261,23 @@ export async function updatePatient(
   },
 ) {
   try {
+    const updatePatch = {
+      ...(updates.phone !== undefined ? { phone: updates.phone.trim() } : {}),
+      ...(updates.address !== undefined ? { address: updates.address.trim() } : {}),
+      ...(updates.city !== undefined ? { city: updates.city.trim() || 'Khamgaon' } : {}),
+      ...(updates.allergies !== undefined ? { allergies: updates.allergies.trim() } : {}),
+      ...(updates.bloodGroup !== undefined ? { bloodGroup: updates.bloodGroup.trim() } : {}),
+      ...(updates.medicalHistory !== undefined
+        ? { medicalHistory: updates.medicalHistory.trim() }
+        : {}),
+    };
+    if (Object.keys(updatePatch).length === 0) {
+      const existingRows = await db.select().from(patients).where(eq(patients.id, id)).limit(1);
+      return existingRows[0] ?? null;
+    }
     const rows = await db
       .update(patients)
-      .set({
-        ...(updates.phone !== undefined ? { phone: updates.phone.trim() } : {}),
-        ...(updates.address !== undefined ? { address: updates.address.trim() } : {}),
-        ...(updates.city !== undefined ? { city: updates.city.trim() || 'Khamgaon' } : {}),
-        ...(updates.allergies !== undefined ? { allergies: updates.allergies.trim() } : {}),
-        ...(updates.bloodGroup !== undefined ? { bloodGroup: updates.bloodGroup.trim() } : {}),
-        ...(updates.medicalHistory !== undefined
-          ? { medicalHistory: updates.medicalHistory.trim() }
-          : {}),
-      })
+      .set(updatePatch)
       .where(eq(patients.id, id))
       .returning();
     return rows[0] ?? null;
