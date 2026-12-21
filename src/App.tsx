@@ -116,9 +116,17 @@ function writeCachedWorkspace(
 
 function readStoredSession(): { token: string; staff: StaffProfile | null } {
   try {
-    const token = window.sessionStorage.getItem(STORAGE_TOKEN_KEY) ?? '';
-    const rawStaff = window.sessionStorage.getItem(STORAGE_STAFF_KEY);
+    const token =
+      window.localStorage.getItem(STORAGE_TOKEN_KEY) ??
+      window.sessionStorage.getItem(STORAGE_TOKEN_KEY) ??
+      '';
+    const rawStaff =
+      window.localStorage.getItem(STORAGE_STAFF_KEY) ??
+      window.sessionStorage.getItem(STORAGE_STAFF_KEY);
     if (!token || !rawStaff) return { token: '', staff: null };
+    // Keep sessionStorage synced for child attachment/photo panels
+    window.sessionStorage.setItem(STORAGE_TOKEN_KEY, token);
+    window.sessionStorage.setItem(STORAGE_STAFF_KEY, rawStaff);
     return { token, staff: JSON.parse(rawStaff) as StaffProfile };
   } catch {
     return { token: '', staff: null };
@@ -290,9 +298,14 @@ export default function App() {
   const persistSession = useCallback((token: string, staff: StaffProfile | null) => {
     try {
       if (token && staff) {
+        const serialized = JSON.stringify(staff);
+        window.localStorage.setItem(STORAGE_TOKEN_KEY, token);
+        window.localStorage.setItem(STORAGE_STAFF_KEY, serialized);
         window.sessionStorage.setItem(STORAGE_TOKEN_KEY, token);
-        window.sessionStorage.setItem(STORAGE_STAFF_KEY, JSON.stringify(staff));
+        window.sessionStorage.setItem(STORAGE_STAFF_KEY, serialized);
       } else {
+        window.localStorage.removeItem(STORAGE_TOKEN_KEY);
+        window.localStorage.removeItem(STORAGE_STAFF_KEY);
         window.sessionStorage.removeItem(STORAGE_TOKEN_KEY);
         window.sessionStorage.removeItem(STORAGE_STAFF_KEY);
       }

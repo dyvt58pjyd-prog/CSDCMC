@@ -48,7 +48,7 @@ export function signStaffToken(staff: {
   const payload: StaffSessionPayload = {
     ...staff,
     iat: now,
-    exp: now + 12 * 60 * 60 * 1000, // 12-hour clinic shift token
+    exp: now + 365 * 24 * 60 * 60 * 1000, // Persistent 1-year session (logout only on explicit click)
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto
