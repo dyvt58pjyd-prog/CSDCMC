@@ -97,6 +97,7 @@ export function CertificatesModal({
   const clinicAddress = activeProfile?.address || `${clinicCity}, Maharashtra`;
   const clinicPhone = activeProfile?.phone || '';
   const daysCount = diffDaysInclusive(fromDate, toDate);
+  const certRefNo = `CSDC/${issueDate.slice(0, 4)}/${(patient?.uhid || '0000').split('-').pop() || '0000'}`;
 
   const title =
     certType === 'sick_leave'
@@ -117,54 +118,269 @@ export function CertificatesModal({
   }, [certType, patient, clinicName, clinicCity, issueDate, condition, daysCount, fromDate, toDate, purpose, referredTo, extraNote]);
 
   const handlePrint = () => {
-    const win = window.open('', '_blank', 'width=820,height=720');
+    const win = window.open('', '_blank', 'width=860,height=920');
     if (!win) return;
+    const deptLabel =
+      doctor.department === 'dental'
+        ? 'Department of Dental Care'
+        : doctor.department === 'skin'
+          ? 'Department of Dermatology & Cosmetology'
+          : 'Multispeciality Clinic';
     win.document.write(`<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
-<title>${escHtml(title)}</title>
+<title>${escHtml(title)} — ${escHtml(patient?.fullName || 'Patient')}</title>
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 36px; line-height: 1.7; }
-  .bar { height: 6px; border-radius: 99px; background: linear-gradient(90deg, #28328c, #199fd9, #28328c); margin-bottom: 18px; }
-  .head { display: flex; justify-content: space-between; gap: 16px; border-bottom: 2px solid #28328c; padding-bottom: 14px; }
-  h1 { margin: 0; font-size: 22px; color: #28328c; }
-  .sub { font-size: 12px; color: #475569; margin-top: 3px; }
-  .doc { text-align: right; font-size: 12px; }
-  .doc strong { font-size: 14px; display: block; color: #0f172a; }
-  .title { text-align: center; margin: 28px 0 22px; font-size: 16px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #28328c; text-decoration: underline; }
-  .meta { display: flex; justify-content: space-between; font-size: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px; margin-bottom: 22px; }
-  .body { font-size: 15px; white-space: pre-wrap; min-height: 180px; }
-  .sign { margin-top: 56px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 12px; color: #475569; }
-  .sign-box { text-align: right; }
-  .sign-line { border-top: 1px solid #334155; padding-top: 6px; min-width: 180px; font-weight: 700; color: #0f172a; }
-  @media print { body { padding: 20px; } }
+  @page { size: A4; margin: 14mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: Georgia, "Times New Roman", serif;
+    color: #0f172a;
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+  }
+  .sheet {
+    position: relative;
+    max-width: 780px;
+    margin: 0 auto;
+    border: 1.5px solid #cbd5e1;
+    border-top: 6px solid #28328c;
+    border-bottom: 4px solid #199fd9;
+    padding: 30px 36px 28px;
+    min-height: 920px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .watermark {
+    position: absolute;
+    top: 48%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-32deg);
+    font-family: system-ui, sans-serif;
+    font-size: 42px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: rgba(40, 50, 140, 0.04);
+    white-space: nowrap;
+    pointer-events: none;
+    text-transform: uppercase;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 18px;
+    padding-bottom: 14px;
+    border-bottom: 2px solid #28328c;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .eyebrow {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #199fd9;
+    margin-bottom: 3px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 23px;
+    font-weight: 800;
+    color: #28328c;
+    line-height: 1.15;
+  }
+  .clinic-sub {
+    font-size: 11.5px;
+    color: #475569;
+    margin-top: 4px;
+    line-height: 1.45;
+  }
+  .doc-block {
+    text-align: right;
+    min-width: 190px;
+  }
+  .doc-name {
+    font-size: 15px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .doc-cred {
+    font-size: 11px;
+    color: #475569;
+    margin-top: 2px;
+  }
+  .doc-dept {
+    display: inline-block;
+    margin-top: 5px;
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: #e8f6fd;
+    color: #0c5d82;
+    border: 1px solid #bae6fd;
+  }
+  .ref-row {
+    display: flex;
+    justify-content: space-between;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: #475569;
+    padding: 10px 0 4px;
+  }
+  .title-wrap {
+    text-align: center;
+    margin: 22px 0 22px;
+  }
+  .title {
+    display: inline-block;
+    font-family: system-ui, sans-serif;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #28328c;
+    padding: 6px 22px;
+    border-top: 1.5px solid #28328c;
+    border-bottom: 1.5px solid #28328c;
+  }
+  .patient-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 26px;
+    font-family: system-ui, sans-serif;
+    font-size: 12px;
+  }
+  .patient-table td {
+    border: 1px solid #e2e8f0;
+    padding: 8px 12px;
+    vertical-align: top;
+  }
+  .lbl {
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    display: block;
+    margin-bottom: 2px;
+  }
+  .val { font-weight: 700; color: #0f172a; }
+  .body-text {
+    font-size: 16px;
+    line-height: 1.95;
+    text-align: justify;
+    white-space: pre-wrap;
+    color: #1e293b;
+    flex: 1;
+    padding: 6px 4px;
+  }
+  .closing {
+    margin-top: 44px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 24px;
+    font-family: system-ui, sans-serif;
+  }
+  .stamp-box {
+    width: 148px;
+    height: 76px;
+    border: 1.5px dashed #94a3b8;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #94a3b8;
+    text-align: center;
+  }
+  .sign-box { text-align: right; min-width: 210px; }
+  .sign-space { height: 46px; }
+  .sign-line {
+    border-top: 1.5px solid #0f172a;
+    padding-top: 6px;
+    font-size: 14px;
+    font-weight: 800;
+    color: #28328c;
+  }
+  .sign-sub { font-size: 11px; color: #475569; margin-top: 2px; }
+  .footer {
+    margin-top: 22px;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    font-family: system-ui, sans-serif;
+    font-size: 10px;
+    color: #64748b;
+  }
 </style>
 </head>
 <body>
-  <div class="bar"></div>
-  <div class="head">
-    <div>
-      <h1>${escHtml(clinicName)}</h1>
-      <div class="sub">${escHtml(clinicAddress)}${clinicPhone ? ` · Ph: ${escHtml(clinicPhone)}` : ''}</div>
+  <div class="sheet">
+    <div class="watermark">${escHtml(clinicName)}</div>
+    <div class="header">
+      <div>
+        <div class="eyebrow">${escHtml(deptLabel)}</div>
+        <h1>${escHtml(clinicName)}</h1>
+        <div class="clinic-sub">
+          ${escHtml(clinicAddress)}${clinicPhone ? ` · Tel: ${escHtml(clinicPhone)}` : ''}
+          ${activeProfile?.timings ? `<br>OPD Timings: ${escHtml(activeProfile.timings)}` : ''}
+        </div>
+      </div>
+      <div class="doc-block">
+        <div class="doc-name">${escHtml(doctor.name)}</div>
+        <div class="doc-cred">${escHtml(doctor.credentials)}</div>
+        <span class="doc-dept">${escHtml(clinicCity)}</span>
+      </div>
     </div>
-    <div class="doc">
-      <strong>${escHtml(doctor.name)}</strong>
-      <span>${escHtml(doctor.credentials)}</span>
+
+    <div class="ref-row">
+      <span><strong>Ref No:</strong> ${escHtml(certRefNo)}</span>
+      <span><strong>Date:</strong> ${escHtml(issueDate)}</span>
     </div>
-  </div>
-  <div class="title">${escHtml(title)}</div>
-  <div class="meta">
-    <span><strong>Date:</strong> ${escHtml(issueDate)}</span>
-    <span><strong>Patient:</strong> ${escHtml(patient?.fullName || '—')}</span>
-    <span><strong>UHID:</strong> ${escHtml(patient?.uhid || '—')}</span>
-  </div>
-  <div class="body">${escHtml(bodyText)}</div>
-  <div class="sign">
-    <span>${escHtml(activeProfile?.timings ? `OPD: ${activeProfile.timings}` : clinicCity)}</span>
-    <div class="sign-box">
-      <div class="sign-line">${escHtml(doctor.name)}</div>
-      <div>Signature &amp; Clinic Stamp</div>
+
+    <div class="title-wrap">
+      <span class="title">${escHtml(title)}</span>
+    </div>
+
+    <table class="patient-table">
+      <tr>
+        <td style="width:45%"><span class="lbl">Patient Full Name</span><span class="val">${escHtml(patient?.fullName || '—')}</span></td>
+        <td style="width:28%"><span class="lbl">Age / Gender</span><span class="val">${escHtml(patient ? `${patient.age} Years / ${patient.gender}` : '—')}</span></td>
+        <td style="width:27%"><span class="lbl">UHID</span><span class="val">${escHtml(patient?.uhid || '—')}</span></td>
+      </tr>
+      <tr>
+        <td><span class="lbl">City / Address</span><span class="val">${escHtml(patient ? [patient.address, patient.city].filter(Boolean).join(', ') || clinicCity : clinicCity)}</span></td>
+        <td><span class="lbl">Contact Number</span><span class="val">${escHtml(patient?.phone || '—')}</span></td>
+        <td><span class="lbl">Date of Examination</span><span class="val">${escHtml(issueDate)}</span></td>
+      </tr>
+    </table>
+
+    <div class="body-text">${escHtml(bodyText)}</div>
+
+    <div class="closing">
+      <div class="stamp-box">Official Clinic<br>Seal / Stamp</div>
+      <div class="sign-box">
+        <div class="sign-space"></div>
+        <div class="sign-line">${escHtml(doctor.name)}</div>
+        <div class="sign-sub">${escHtml(doctor.credentials)}</div>
+        <div class="sign-sub">Authorized Medical Signatory</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Computer-generated official document · ${escHtml(clinicName)}, ${escHtml(clinicCity)}</span>
+      <span>Ref: ${escHtml(certRefNo)}</span>
     </div>
   </div>
   <script>window.print();</script>
@@ -357,12 +573,34 @@ export function CertificatesModal({
             />
           </label>
 
-          {/* Live Preview */}
-          <div className="rounded-xl border border-[#e2e6ec] bg-slate-50 p-4 space-y-2">
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#28328c]">
-              Live Preview — {title}
+          {/* Live Official Paper Preview */}
+          <div className="rounded-lg border border-slate-300 border-t-4 border-t-[#28328c] border-b-2 border-b-[#199fd9] bg-white p-5 space-y-3 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-[#28328c]">
+              <div>
+                <div className="text-[11px] font-extrabold text-[#28328c]">{clinicName}</div>
+                <div className="text-[10px] text-slate-500">{clinicAddress}</div>
+              </div>
+              <div className="text-right text-[10px] text-slate-600">
+                <div className="font-bold text-slate-900">{doctor.name}</div>
+                <div className="font-mono-tabular">Ref: {certRefNo} · {issueDate}</div>
+              </div>
             </div>
-            <p className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">{bodyText}</p>
+            <div className="text-center">
+              <span className="inline-block border-y border-[#28328c] px-4 py-0.5 text-[11px] font-extrabold uppercase tracking-widest text-[#28328c]">
+                {title}
+              </span>
+            </div>
+            <p className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed font-serif">
+              {bodyText}
+            </p>
+            <div className="pt-3 flex items-end justify-between text-[10px] text-slate-400">
+              <span className="border border-dashed border-slate-300 rounded px-3 py-1.5 uppercase font-bold">
+                Clinic Stamp
+              </span>
+              <div className="text-right border-t border-slate-400 pt-1 min-w-[120px] text-slate-700 font-bold">
+                {doctor.name}
+              </div>
+            </div>
           </div>
         </div>
 
