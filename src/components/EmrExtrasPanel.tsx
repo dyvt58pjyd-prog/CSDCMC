@@ -260,15 +260,15 @@ export function EmrExtrasPanel({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block">
-                <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Stethoscope className="h-3.5 w-3.5 text-[#199fd9]" /> Clinical Notes / History
+                <span className="text-[11px] font-bold text-[#28328c] flex items-center gap-1">
+                  <Stethoscope className="h-3.5 w-3.5 text-[#199fd9]" /> Important Examination Notes (Saved for Future Visits)
                 </span>
                 <textarea
-                  rows={2}
+                  rows={3}
                   value={clinicalNotes}
                   onChange={(e) => onNotesChange(e.target.value)}
-                  placeholder="Detailed examination notes, duration, aggravating factors..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#199fd9] focus:outline-none"
+                  placeholder="Key clinical findings, allergies, special observations, past response to medicines — saved with this visit for future reference..."
+                  className="mt-1 w-full rounded-lg border border-[#199fd9]/40 bg-[#f8fcff] px-3 py-2 text-xs focus:border-[#199fd9] focus:outline-none"
                 />
               </label>
               <label className="block">

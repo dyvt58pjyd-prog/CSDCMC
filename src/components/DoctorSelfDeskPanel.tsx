@@ -344,7 +344,12 @@ export function DoctorSelfDeskPanel({
 
               {/* New Patient Form */}
               <form onSubmit={handleRegisterAndCheckIn} className="space-y-3">
-                <h3 className="text-xs font-bold uppercase text-slate-500">New Patient Registration</h3>
+                <div>
+                  <h3 className="text-xs font-bold uppercase text-slate-500">Quick Check-In Token / Register Patient</h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Every check-in automatically registers &amp; saves the patient permanently so you can view their records anytime.
+                  </p>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <label className="block">
                     <span className="text-[11px] font-semibold text-slate-600">Full Name *</span>
@@ -430,7 +435,7 @@ export function DoctorSelfDeskPanel({
                     onChange={(e) => setAutoCheckIn(e.target.checked)}
                     className="rounded border-slate-300 text-[#199fd9]"
                   />
-                  Check in immediately to my OPD queue (Fee: ₹{defaultFee})
+                  Auto-issue OPD token &amp; save to records (Fee: ₹{defaultFee})
                 </label>
 
                 <div className="flex justify-end gap-2 pt-2">

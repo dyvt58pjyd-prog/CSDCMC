@@ -49,6 +49,7 @@ export function ReportsAndExpensesPanel({
 }: ReportsAndExpensesPanelProps) {
   const today = getTodayYmd();
   const [range, setRange] = useState<'today' | '7d' | '30d' | 'all'>('today');
+  const [deptFilter, setDeptFilter] = useState<'all' | 'skin' | 'dental'>('all');
   const [expenses, setExpenses] = useState<ClinicExpenseRecord[]>([]);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
@@ -76,7 +77,7 @@ export function ReportsAndExpensesPanel({
     return '0000-01-01';
   }, [range, today]);
 
-  const filteredInvoices = useMemo(
+  const dateInvoices = useMemo(
     () =>
       invoices.filter((inv) => {
         const d = inv.visit?.visitDate || inv.createdAt.slice(0, 10);
@@ -84,6 +85,27 @@ export function ReportsAndExpensesPanel({
       }),
     [invoices, fromDate, today],
   );
+
+  const filteredInvoices = useMemo(
+    () =>
+      deptFilter === 'all'
+        ? dateInvoices
+        : dateInvoices.filter((inv) => inv.department === deptFilter),
+    [dateInvoices, deptFilter],
+  );
+
+  const deptTotals = useMemo(() => {
+    const skin = { billed: 0, collected: 0, pending: 0, count: 0 };
+    const dental = { billed: 0, collected: 0, pending: 0, count: 0 };
+    for (const inv of dateInvoices) {
+      const bucket = inv.department === 'dental' ? dental : skin;
+      bucket.count += 1;
+      bucket.billed += inv.total;
+      bucket.collected += inv.paidAmount;
+      bucket.pending += Math.max(0, inv.total - inv.paidAmount);
+    }
+    return { skin, dental };
+  }, [dateInvoices]);
 
   const filteredExpenses = useMemo(
     () => expenses.filter((e) => e.expenseDate >= fromDate && e.expenseDate <= today),
@@ -156,54 +178,79 @@ export function ReportsAndExpensesPanel({
 
   const exportCsv = () => {
     const rows = [
-      ['Type', 'Date', 'Title / Invoice', 'Category / Mode', 'Amount (INR)'],
+      ['Type', 'Date', 'Department', 'Title / Invoice', 'Category / Mode', 'Amount (INR)'],
       ...filteredInvoices.map((i) => [
         'Income',
         i.visit?.visitDate || i.createdAt.slice(0, 10),
+        i.department.toUpperCase(),
         `${i.invoiceNumber} - ${i.patient.fullName}`,
         i.paymentMode,
         String(i.paidAmount),
       ]),
-      ...filteredExpenses.map((e) => [
-        'Expense',
-        e.expenseDate,
-        e.title,
-        e.category,
-        `-${e.amount}`,
-      ]),
+      ...(deptFilter === 'all'
+        ? filteredExpenses.map((e) => [
+            'Expense',
+            e.expenseDate,
+            'CLINIC',
+            e.title,
+            e.category,
+            `-${e.amount}`,
+          ])
+        : []),
     ];
     const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `clinic-report-${range}-${today}.csv`;
+    a.download = `clinic-report-${deptFilter}-${range}-${today}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-4">
-      {/* Range Toolbar */}
+      {/* Range & Independent Department Revenue Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-[#e2e6ec]">
-        <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
-          {[
-            { id: 'today' as const, label: 'Today' },
-            { id: '7d' as const, label: '7 Days' },
-            { id: '30d' as const, label: '30 Days' },
-            { id: 'all' as const, label: 'All Time' },
-          ].map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setRange(opt.id)}
-              className={`px-3 py-1 rounded-md text-xs font-bold ${
-                range === opt.id ? 'bg-[#199fd9] text-white shadow-sm' : 'text-slate-600'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+            {[
+              { id: 'today' as const, label: 'Today' },
+              { id: '7d' as const, label: '7 Days' },
+              { id: '30d' as const, label: '30 Days' },
+              { id: 'all' as const, label: 'All Time' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setRange(opt.id)}
+                className={`px-3 py-1 rounded-md text-xs font-bold ${
+                  range === opt.id ? 'bg-[#199fd9] text-white shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+            {[
+              { id: 'all' as const, label: 'Combined' },
+              { id: 'skin' as const, label: 'Skin Only' },
+              { id: 'dental' as const, label: 'Dental Only' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setDeptFilter(opt.id)}
+                className={`px-3 py-1 rounded-md text-xs font-bold ${
+                  deptFilter === opt.id ? 'bg-[#28328c] text-white shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
         <button
           type="button"
@@ -212,6 +259,57 @@ export function ReportsAndExpensesPanel({
         >
           <Download className="h-3.5 w-3.5" /> Export CSV
         </button>
+      </div>
+
+      {/* Independent Department Revenue Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div
+          onClick={() => setDeptFilter(deptFilter === 'skin' ? 'all' : 'skin')}
+          className={`cursor-pointer rounded-xl border p-4 transition-all ${
+            deptFilter === 'skin'
+              ? 'border-[#199fd9] bg-[#e8f6fd] ring-2 ring-[#199fd9]/30'
+              : 'border-[#e2e6ec] bg-white hover:border-[#199fd9]/50'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#0c5d82]">
+              Dermatology / Skin Revenue (Independent)
+            </span>
+            <span className="text-[10px] font-bold rounded-full bg-white px-2 py-0.5 border border-[#bae6fd] text-[#0c5d82]">
+              {deptTotals.skin.count} bills
+            </span>
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold font-mono-tabular text-[#0c5d82]">
+            ₹{deptTotals.skin.collected.toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-slate-600 mt-0.5">
+            Billed: ₹{deptTotals.skin.billed.toLocaleString('en-IN')} · Pending: ₹{deptTotals.skin.pending.toLocaleString('en-IN')}
+          </div>
+        </div>
+
+        <div
+          onClick={() => setDeptFilter(deptFilter === 'dental' ? 'all' : 'dental')}
+          className={`cursor-pointer rounded-xl border p-4 transition-all ${
+            deptFilter === 'dental'
+              ? 'border-[#28328c] bg-indigo-50 ring-2 ring-[#28328c]/25'
+              : 'border-[#e2e6ec] bg-white hover:border-[#28328c]/40'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#28328c]">
+              Dental Care Revenue (Independent)
+            </span>
+            <span className="text-[10px] font-bold rounded-full bg-white px-2 py-0.5 border border-indigo-200 text-[#28328c]">
+              {deptTotals.dental.count} bills
+            </span>
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold font-mono-tabular text-[#28328c]">
+            ₹{deptTotals.dental.collected.toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-slate-600 mt-0.5">
+            Billed: ₹{deptTotals.dental.billed.toLocaleString('en-IN')} · Pending: ₹{deptTotals.dental.pending.toLocaleString('en-IN')}
+          </div>
+        </div>
       </div>
 
       {/* KPI Cards */}

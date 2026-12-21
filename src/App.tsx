@@ -76,6 +76,26 @@ import {
 
 const STORAGE_TOKEN_KEY = 'clinic_staff_token';
 const STORAGE_STAFF_KEY = 'clinic_active_staff';
+const WORKSPACE_CACHE_KEY = 'clinic_workspace_cache_v1';
+
+function readCachedWorkspace(): ClinicBootstrapPayload | null {
+  try {
+    const raw = window.localStorage.getItem(WORKSPACE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ClinicBootstrapPayload;
+    return parsed?.clinic ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedWorkspace(data: ClinicBootstrapPayload): void {
+  try {
+    window.localStorage.setItem(WORKSPACE_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function readStoredSession(): { token: string; staff: StaffProfile | null } {
   try {
@@ -97,9 +117,16 @@ export default function App() {
 
   const [staffToken, setStaffToken] = useState(initialSession.token);
   const [activeStaff, setActiveStaff] = useState<StaffProfile | null>(initialSession.staff);
-  const [clinicData, setClinicData] = useState<ClinicBootstrapPayload | null>(null);
+  const [clinicData, setClinicData] = useState<ClinicBootstrapPayload | null>(() =>
+    initialSession.token ? readCachedWorkspace() : null,
+  );
   const [supportsWs, setSupportsWs] = useState<boolean>(false);
-  const [loadingWorkspace, setLoadingWorkspace] = useState(Boolean(initialSession.token));
+  const [loadingWorkspace, setLoadingWorkspace] = useState(
+    Boolean(initialSession.token) && !readCachedWorkspace(),
+  );
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
   const [pathname, setPathname] = useState(() =>
     typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/login',
   );
@@ -256,6 +283,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
     const onPopState = () => {
       setPathname(`${window.location.pathname}${window.location.search}`);
     };
@@ -327,14 +365,23 @@ export default function App() {
         setLoadingWorkspace(true);
       }
       try {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 12000);
         const res = await fetch('/api/clinic/workspace', {
           headers: { Authorization: `Bearer ${tok}` },
+          signal: controller.signal,
         });
+        window.clearTimeout(timer);
         if (res.status === 401) {
           persistSession('', null);
           setActiveStaff(null);
           setStaffToken('');
           setClinicData(null);
+          try {
+            window.localStorage.removeItem(WORKSPACE_CACHE_KEY);
+          } catch {
+            // Ignore storage errors
+          }
           navigateToPath('/login', true);
           return;
         }
@@ -379,6 +426,9 @@ export default function App() {
           );
         }
         setClinicData(data);
+        writeCachedWorkspace(data);
+      } catch {
+        // Keep displaying cached data on poor/offline connection
       } finally {
         if (!silent) {
           setLoadingWorkspace(false);
@@ -890,15 +940,15 @@ export default function App() {
 
   if (!clinicData) return null;
 
-  const isRealtimeLive = wsConnected || neonRealtimeStatus === 'live';
-  const syncLabel = wsConnected
-    ? 'Neon Realtime Live'
-    : neonRealtimeStatus === 'live'
-      ? 'Neon Realtime Live'
+  const isRealtimeLive = isOnline && (wsConnected || neonRealtimeStatus === 'live');
+  const syncLabel = !isOnline
+    ? 'Offline (Cached Data)'
+    : wsConnected || neonRealtimeStatus === 'live'
+      ? 'Live Sync'
       : !supportsWs
-        ? 'Cloud Live Sync'
-        : 'Sync Reconnecting';
-  const syncHealthy = isRealtimeLive || !supportsWs;
+        ? 'Cloud Sync Ready'
+        : 'Reconnecting...';
+  const syncHealthy = isOnline && (isRealtimeLive || !supportsWs);
 
   return (
     <div className="min-h-[100dvh] bg-[#f0f2f5] flex flex-col">
