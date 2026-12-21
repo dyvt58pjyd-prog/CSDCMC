@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Camera,
   FileSignature,
   FlaskConical,
   Plus,
   Printer,
   Stethoscope,
 } from 'lucide-react';
+import { BeforeAfterPhotosPanel } from './BeforeAfterPhotosPanel.tsx';
 import type { VitalsPayload } from '../db/schema.ts';
 import type {
   ClinicProfileRecord,
@@ -83,7 +85,7 @@ export function EmrExtrasPanel({
   activeProfile,
   staffFetch,
 }: EmrExtrasPanelProps) {
-  const [tab, setTab] = useState<'vitals' | 'labs' | 'consents'>('vitals');
+  const [tab, setTab] = useState<'vitals' | 'photos' | 'labs' | 'consents'>('vitals');
   const [labs, setLabs] = useState<LabOrderRecord[]>([]);
   const [consents, setConsents] = useState<ConsentFormRecord[]>([]);
   const [testName, setTestName] = useState('');
@@ -205,6 +207,7 @@ export function EmrExtrasPanel({
       <div className="flex items-center border-b border-[#e2e6ec] bg-slate-50 px-3 pt-2 gap-1 overflow-x-auto">
         {[
           { id: 'vitals' as const, label: 'Vitals & Notes', icon: Activity },
+          { id: 'photos' as const, label: 'Before / After & Photos', icon: Camera },
           { id: 'labs' as const, label: `Lab Orders (${labs.length})`, icon: FlaskConical },
           { id: 'consents' as const, label: `Consents (${consents.length})`, icon: FileSignature },
         ].map((t) => {
@@ -283,6 +286,14 @@ export function EmrExtrasPanel({
               </label>
             </div>
           </div>
+        )}
+
+        {tab === 'photos' && (
+          <BeforeAfterPhotosPanel
+            patientId={patientId}
+            department={department}
+            staffFetch={staffFetch}
+          />
         )}
 
         {tab === 'labs' && (

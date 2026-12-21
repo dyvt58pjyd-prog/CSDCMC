@@ -1699,7 +1699,18 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Only images and PDF files are allowed.' });
           return;
         }
-        const category = ['report', 'xray', 'photo', 'other'].includes(body.category ?? '')
+        const allowedCategories = [
+          'report',
+          'xray',
+          'photo',
+          'exam_photo',
+          'before_skin',
+          'after_skin',
+          'before_dental',
+          'after_dental',
+          'other',
+        ];
+        const category = allowedCategories.includes(body.category ?? '')
           ? (body.category as string)
           : 'other';
         const rawBase64 = (body.dataBase64 ?? '').replace(/^data:[^;]+;base64,/, '');

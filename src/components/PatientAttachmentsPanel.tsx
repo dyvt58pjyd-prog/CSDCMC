@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, FileText, Image as ImageIcon, Paperclip, Trash2, Upload, X } from 'lucide-react';
+import { compressImageTo2Mb } from '../utils/imageCompress.ts';
 
 const STORAGE_TOKEN_KEY = 'clinic_staff_token';
 
 const CATEGORIES = [
+  { id: 'before_skin', label: 'Before (Skin)' },
+  { id: 'after_skin', label: 'After (Skin)' },
+  { id: 'before_dental', label: 'Before (Dental)' },
+  { id: 'after_dental', label: 'After (Dental)' },
+  { id: 'exam_photo', label: 'Exam Photo' },
   { id: 'report', label: 'Lab Report' },
   { id: 'xray', label: 'X-ray / Scan' },
   { id: 'photo', label: 'Clinical Photo' },
@@ -40,60 +46,18 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function readAsDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error('Could not read the selected file.'));
-    reader.readAsDataURL(blob);
-  });
-}
-
 async function prepareUpload(file: File): Promise<{
   dataBase64: string;
   mimeType: string;
   fileName: string;
   sizeBytes: number;
 }> {
-  const isImage = file.type.startsWith('image/');
-  if (isImage && file.type !== 'image/gif' && file.type !== 'image/heic' && file.type !== 'image/heif') {
-    try {
-      const bitmap = await createImageBitmap(file);
-      const maxDim = 1600;
-      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-      if (scale < 1 || file.size > 1.2 * 1024 * 1024) {
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-          const blob = await new Promise<Blob | null>((resolve) =>
-            canvas.toBlob(resolve, 'image/jpeg', 0.82),
-          );
-          if (blob) {
-            const dataUrl = await readAsDataUrl(blob);
-            return {
-              dataBase64: dataUrl.split(',')[1] ?? '',
-              mimeType: 'image/jpeg',
-              fileName: `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`,
-              sizeBytes: blob.size,
-            };
-          }
-        }
-      }
-    } catch {
-      // Fall back to the original file if the browser cannot decode it.
-    }
-  }
-  const dataUrl = await readAsDataUrl(file);
+  const compressed = await compressImageTo2Mb(file);
   return {
-    dataBase64: dataUrl.split(',')[1] ?? '',
-    mimeType: file.type || 'application/octet-stream',
-    fileName: file.name || 'attachment',
-    sizeBytes: file.size,
+    dataBase64: compressed.dataBase64,
+    mimeType: compressed.mimeType,
+    fileName: compressed.fileName,
+    sizeBytes: compressed.sizeBytes,
   };
 }
 
