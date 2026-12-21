@@ -1,4 +1,6 @@
+import { sql } from 'drizzle-orm';
 import type { Express, RequestHandler, Request, Response } from 'express';
+import { db } from '../db/index.ts';
 import {
   createClinicProfile,
   createCommunication,
@@ -7,6 +9,7 @@ import {
   createLabOrder,
   deleteClinicProfile,
   deleteExpense,
+  ensurePractoTables,
   listClinicProfiles,
   listCommunications,
   listConsentForms,
@@ -322,6 +325,50 @@ export function registerPractoRoutes(
       res.status(201).json({ communication });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save communication' });
+    }
+  });
+
+  // --- Super Admin: Start Fresh (Reset all transactional/patient data) ---
+  app.post('/api/admin/reset-fresh', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+    try {
+      if (req.staff?.role !== 'super_admin') {
+        res.status(403).json({ error: 'Only Super Admin can reset clinic data.' });
+        return;
+      }
+      const body = req.body as { confirmText?: string };
+      if (String(body.confirmText ?? '').trim().toUpperCase() !== 'RESET CLINIC') {
+        res.status(400).json({ error: 'Please type RESET CLINIC to confirm.' });
+        return;
+      }
+      await ensurePractoTables();
+      await db.execute(sql`
+        TRUNCATE TABLE
+          patient_communications,
+          consent_forms,
+          lab_orders,
+          clinic_expenses,
+          patient_attachments,
+          whatsapp_logs,
+          clinic_alerts,
+          invoices,
+          visits,
+          appointments,
+          audit_logs,
+          patients
+        RESTART IDENTITY CASCADE
+      `);
+      await logAudit(
+        req.staff,
+        'delete',
+        'clinic',
+        'reset_fresh',
+        'Clinic data reset to fresh state (patients, visits, invoices, appointments, photos, expenses, and logs cleared; staff/templates/settings/profiles kept).',
+      );
+      res.json({ ok: true });
+    } catch (error) {
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to reset clinic data',
+      });
     }
   });
 }

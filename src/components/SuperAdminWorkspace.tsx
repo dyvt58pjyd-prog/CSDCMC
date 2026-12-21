@@ -203,6 +203,9 @@ export function SuperAdminWorkspace({
   const [upiFeedback, setUpiFeedback] = useState('');
   const [upiError, setUpiError] = useState('');
   const [copiedLink, setCopiedLink] = useState('');
+  const [resetConfirm, setResetConfirm] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState('');
 
   // Daily backups + audit log
   const [backups, setBackups] = useState<ClinicBackupMeta[]>([]);
@@ -1257,6 +1260,73 @@ export function SuperAdminWorkspace({
           onOpenPrintRx={onOpenPrintRx}
           onOpenPrintReceipt={onOpenPrintReceipt}
         />
+      )}
+
+      {activeTab === 'overview' && (
+        <section className="rounded-2xl border-2 border-rose-200 bg-rose-50/70 p-5 space-y-3">
+          <div>
+            <h3 className="text-sm font-extrabold text-rose-900">Danger Zone · Start Fresh (Reset Test Data)</h3>
+            <p className="text-xs text-rose-800/85 mt-0.5 leading-relaxed">
+              Permanently deletes all patients, visits, invoices, appointments, clinical photos, expenses, and logs so you can start with a clean clinic. <strong>Staff PINs, clinical templates, settings, and clinic profiles are kept intact.</strong>
+            </p>
+          </div>
+          {resetError && (
+            <div className="rounded-lg bg-white border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700">
+              {resetError}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={resetConfirm}
+              onChange={(e) => {
+                setResetConfirm(e.target.value);
+                setResetError('');
+              }}
+              placeholder="Type RESET CLINIC to unlock"
+              className="flex-1 min-w-[200px] max-w-xs rounded-xl border border-rose-300 bg-white px-3 py-2 text-xs font-mono-tabular focus:outline-none focus:border-rose-500"
+            />
+            <button
+              type="button"
+              disabled={resetBusy || resetConfirm.trim().toUpperCase() !== 'RESET CLINIC'}
+              onClick={async () => {
+                if (!window.confirm('Are you 100% sure you want to wipe ALL patient, visit, billing, appointment, and photo data? This cannot be undone.')) {
+                  return;
+                }
+                setResetBusy(true);
+                setResetError('');
+                try {
+                  const res = await fetch('/api/admin/reset-fresh', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${staffToken}`,
+                    },
+                    body: JSON.stringify({ confirmText: resetConfirm.trim() }),
+                  });
+                  const data = (await res.json().catch(() => ({}))) as { error?: string };
+                  if (!res.ok) throw new Error(data.error || 'Reset failed');
+                  // Clear all local workspace caches so every screen opens fresh
+                  try {
+                    Object.keys(window.localStorage)
+                      .filter((k) => k.startsWith('clinic_workspace_cache'))
+                      .forEach((k) => window.localStorage.removeItem(k));
+                  } catch {
+                    // Ignore storage errors
+                  }
+                  window.location.reload();
+                } catch (err) {
+                  setResetError(err instanceof Error ? err.message : 'Reset failed');
+                } finally {
+                  setResetBusy(false);
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-40 cursor-pointer"
+            >
+              {resetBusy ? 'Resetting...' : 'Reset Clinic Data'}
+            </button>
+          </div>
+        </section>
       )}
 
       {/* Mobile Bottom Navigation */}
