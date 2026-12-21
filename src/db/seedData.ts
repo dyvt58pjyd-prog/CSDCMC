@@ -23,7 +23,7 @@ async function runSeedOnce(): Promise<void> {
         {
           code: 'dr_rajanikant',
           name: 'Dr. Rajanikant Arvind Chaudhari',
-          credentials: 'M.B.B.S., D.D.V. (Mumbai) · त्वचारोग तज्ञ, केस विकार तज्ञ, सौंदर्य विषयक तज्ञ, कुष्ठरोग तज्ञ व गुप्तरोग तज्ञ',
+          credentials: 'M.B.B.S., D.D.V. (Mumbai) · Dermatologist, Trichologist, Cosmetologist, Leprosy & Venereology Specialist',
           department: 'skin',
           role: 'doctor',
           pinHash: hashPin('1111'),
@@ -33,7 +33,7 @@ async function runSeedOnce(): Promise<void> {
         {
           code: 'dr_shrutika',
           name: 'Dr. Shrutika Tulaskar (Chaudhari)',
-          credentials: 'B.D.S., M.D.S. (Nashik) · बालदंत रोग व मुखरोग तज्ञ',
+          credentials: 'B.D.S., M.D.S. (Nashik) · Pediatric Dentist & Oral Disease Specialist',
           department: 'dental',
           role: 'doctor',
           pinHash: hashPin('2222'),
@@ -43,7 +43,7 @@ async function runSeedOnce(): Promise<void> {
         {
           code: 'dr_priyanka',
           name: 'Dr. Priyanka Chaudhari (Anokar)',
-          credentials: 'B.D.S. (Nashik) · दंतशल्य चिकित्सक व मुखरोग तज्ञ',
+          credentials: 'B.D.S. (Nashik) · Dental Surgeon & Oral Disease Specialist',
           department: 'dental',
           role: 'doctor',
           pinHash: hashPin('3333'),

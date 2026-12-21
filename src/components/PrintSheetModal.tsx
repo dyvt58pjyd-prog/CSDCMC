@@ -202,7 +202,7 @@ export function PrintSheetModal({
               <div className="text-sm font-extrabold text-slate-900">{doctorInfo.name}</div>
               <div className="text-xs font-semibold text-[#28328c]">{doctorInfo.credentials}</div>
               <div className="text-[11px] text-slate-600">
-                {doctorInfo.marathiSpecialty || doctorInfo.specialty}
+                {doctorInfo.specialty}
               </div>
               <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#e8f6fd] border border-[#199fd9]/30 px-2.5 py-0.5 text-[11px] font-bold font-mono-tabular text-[#0c5d82]">
                 {visit.department === 'skin' ? 'Skin OPD' : 'Dental OPD'} · {formatToken(visit.department, visit.tokenNumber)}
@@ -473,7 +473,7 @@ export function PrintSheetModal({
               </div>
               <div className="text-[10px] text-slate-500">{doctorInfo.credentials}</div>
               <div className="text-[10px] text-slate-400">
-                {doctorInfo.marathiSpecialty || doctorInfo.specialty}
+                {doctorInfo.specialty}
               </div>
             </div>
           </div>

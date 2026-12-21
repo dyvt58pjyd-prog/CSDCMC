@@ -344,7 +344,7 @@ export function CertificatesModal({
       <div class="doctor-info">
         <div class="doctor-name">${escHtml(doctorInfo.name)}</div>
         <div class="doctor-cred">${escHtml(doctorInfo.credentials)}</div>
-        <div class="doctor-cred">${escHtml(doctorInfo.marathiSpecialty || doctorInfo.specialty)}</div>
+        <div class="doctor-cred">${escHtml(doctorInfo.specialty)}</div>
         ${regNo.trim() ? `<div class="doctor-cred">Reg. No: ${escHtml(regNo.trim())}</div>` : ''}
         <div class="doctor-cred">${escHtml(clinicCity)}</div>
       </div>
@@ -405,7 +405,7 @@ export function CertificatesModal({
         <div class="sign-space"></div>
         <div class="sign-name">${escHtml(doctorInfo.name)}</div>
         <div class="sign-cred">${escHtml(doctorInfo.credentials)}</div>
-        <div class="sign-cred">${escHtml(doctorInfo.marathiSpecialty || doctorInfo.specialty)}</div>
+        <div class="sign-cred">${escHtml(doctorInfo.specialty)}</div>
         ${regNo.trim() ? `<div class="sign-cred">Reg. No: ${escHtml(regNo.trim())}</div>` : ''}
       </div>
     </div>
@@ -723,7 +723,7 @@ export function CertificatesModal({
               <div className="text-left sm:text-right text-[11px] text-slate-500">
                 <div className="font-bold text-slate-900">{doctorInfo.name}</div>
                 <div className="font-medium text-[#28328c]">{doctorInfo.credentials}</div>
-                <div className="text-[10px]">{doctorInfo.marathiSpecialty || doctorInfo.specialty}</div>
+                <div className="text-[10px]">{doctorInfo.specialty}</div>
               </div>
             </div>
 
