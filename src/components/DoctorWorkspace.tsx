@@ -53,6 +53,8 @@ const DentalOdontogramPanel = lazy(() =>
   import('./DentalOdontogramPanel.tsx').then((m) => ({ default: m.DentalOdontogramPanel })),
 );
 import { PatientDirectoryTab } from './PatientDirectoryTab.tsx';
+import { EmrExtrasPanel } from './EmrExtrasPanel.tsx';
+import type { ClinicProfileRecord } from '../types/clinic.ts';
 
 interface DoctorWorkspaceProps {
   staff: StaffProfile;
@@ -62,6 +64,8 @@ interface DoctorWorkspaceProps {
   appointments: AppointmentRecord[];
   templates: ClinicalTemplate[];
   activePage?: DoctorPage;
+  activeProfile?: ClinicProfileRecord | null;
+  staffFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   onNavigatePage?: (page: DoctorPage) => void;
   onSaveVisit: (
     visitId: number,
@@ -140,6 +144,8 @@ export function DoctorWorkspace({
   appointments,
   templates,
   activePage,
+  activeProfile,
+  staffFetch,
   onNavigatePage,
   onSaveVisit,
   onFetchPatientHistory,
@@ -886,6 +892,25 @@ export function DoctorWorkspace({
                         : 'Dermatology Body Region & Morphology'}
                     </h3>
                   </div>
+
+                  {staffFetch && (
+                    <EmrExtrasPanel
+                      patientId={selectedVisit.patientId}
+                      patientName={selectedVisit.patient.fullName}
+                      visitId={selectedVisit.id}
+                      department={selectedVisit.department}
+                      vitals={findings.vitals ?? {}}
+                      clinicalNotes={findings.clinicalNotes ?? ''}
+                      treatmentPlan={findings.treatmentPlan ?? ''}
+                      onVitalsChange={(next) => setFindings((prev) => ({ ...prev, vitals: next }))}
+                      onNotesChange={(next) => setFindings((prev) => ({ ...prev, clinicalNotes: next }))}
+                      onTreatmentPlanChange={(next) =>
+                        setFindings((prev) => ({ ...prev, treatmentPlan: next }))
+                      }
+                      activeProfile={activeProfile ?? null}
+                      staffFetch={staffFetch}
+                    />
+                  )}
 
                   {isDental ? (
                     <Suspense

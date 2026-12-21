@@ -28,6 +28,17 @@ export interface InvoiceLineItem {
   category: 'consultation' | 'procedure' | 'pharmacy';
 }
 
+export interface VitalsPayload {
+  bp?: string;
+  pulse?: string;
+  temp?: string;
+  weight?: string;
+  height?: string;
+  spo2?: string;
+  bmi?: string;
+  bloodSugar?: string;
+}
+
 export interface ClinicalFindingsPayload {
   // Skin-specific quick-tap findings
   bodyRegions?: string[];
@@ -38,6 +49,11 @@ export interface ClinicalFindingsPayload {
   odontogramSummary?: string[];
   xrayReferenceNote?: string;
   oralHygiene?: string;
+  // Practo-style EMR extensions
+  vitals?: VitalsPayload;
+  clinicalNotes?: string;
+  treatmentPlan?: string;
+  clinicProfileId?: number;
 }
 
 export const users = pgTable('users', {

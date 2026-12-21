@@ -1,5 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, BellRing, Check, Lock, Volume2, VolumeX } from 'lucide-react';
+import {
+  BarChart3,
+  Bell,
+  BellRing,
+  Building2,
+  Calendar as CalendarIcon,
+  Check,
+  LayoutDashboard,
+  Lock,
+  MessageSquareText,
+  Monitor,
+  Plane,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { playClinicChime, unlockClinicAudio } from './services/clinicAudio.ts';
 import {
   getBrowserNotificationState,
@@ -12,6 +26,7 @@ import type {
   AppointmentRecord,
   ClinicAlertRecord,
   ClinicBootstrapPayload,
+  ClinicProfileRecord,
   ClinicalTemplate,
   Department,
   InvoiceRecord,
@@ -23,6 +38,10 @@ import { useClinicRealtime } from './hooks/useClinicRealtime.ts';
 import { useNeonRealtimeAlerts } from './hooks/useNeonRealtimeAlerts.ts';
 import { ClinicLogo } from './components/ClinicLogo.tsx';
 import { StaffLoginGate } from './components/StaffLoginGate.tsx';
+import { ClinicProfilesModal } from './components/ClinicProfilesModal.tsx';
+import { PractoCalendar } from './components/PractoCalendar.tsx';
+import { ReportsAndExpensesPanel } from './components/ReportsAndExpensesPanel.tsx';
+import { CommunicationsPanel } from './components/CommunicationsPanel.tsx';
 const DoctorWorkspace = lazy(() =>
   import('./components/DoctorWorkspace.tsx').then((m) => ({ default: m.DoctorWorkspace })),
 );
@@ -87,6 +106,17 @@ export default function App() {
     visit: VisitRecord;
     invoice?: InvoiceRecord | null;
   } | null>(null);
+  const [clinicProfiles, setClinicProfiles] = useState<ClinicProfileRecord[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState<number | null>(() => {
+    try {
+      const raw = window.localStorage.getItem('clinic_active_profile_id');
+      return raw ? Number(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [showProfilesModal, setShowProfilesModal] = useState(false);
+  const [practoView, setPractoView] = useState<'workspace' | 'calendar' | 'reports' | 'communications'>('workspace');
 
   const seenAlertIdsRef = useRef<Set<number>>(new Set());
   const seenVisitIdsRef = useRef<Set<number>>(new Set());
@@ -126,6 +156,46 @@ export default function App() {
   useEffect(() => {
     void loadRoster();
   }, [loadRoster]);
+
+  useEffect(() => {
+    if (!staffToken) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/clinic-profiles', {
+          headers: { Authorization: `Bearer ${staffToken}` },
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { profiles?: ClinicProfileRecord[] };
+        if (!cancelled && Array.isArray(data.profiles)) {
+          setClinicProfiles(data.profiles);
+        }
+      } catch {
+        // Ignore transient profile load errors
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [staffToken]);
+
+  const activeClinicProfile = useMemo<ClinicProfileRecord | null>(() => {
+    if (clinicProfiles.length === 0) return null;
+    return (
+      clinicProfiles.find((p) => p.id === activeProfileId) ??
+      clinicProfiles.find((p) => p.isDefault) ??
+      clinicProfiles[0]
+    );
+  }, [clinicProfiles, activeProfileId]);
+
+  const handleSelectClinicProfile = useCallback((profile: ClinicProfileRecord) => {
+    setActiveProfileId(profile.id);
+    try {
+      window.localStorage.setItem('clinic_active_profile_id', String(profile.id));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const staffFetch = useCallback(
     async (input: string, init: RequestInit = {}) => {
@@ -815,38 +885,51 @@ export default function App() {
   const syncHealthy = isRealtimeLive || !supportsWs;
 
   return (
-    <div className="min-h-[100dvh] bg-slate-50 flex flex-col">
-      {/* Top Bar */}
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 h-14 flex items-center sticky top-0 z-30">
-        <div className="max-w-[1440px] w-full mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="animate-float shrink-0">
-              <ClinicLogo size={32} />
+    <div className="min-h-[100dvh] bg-[#f0f2f5] flex flex-col">
+      {/* Practo Ray Top Utility Bar */}
+      <header className="bg-[#28328c] text-white px-3 sm:px-5 h-14 flex items-center sticky top-0 z-30 shadow-sm">
+        <div className="w-full flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="shrink-0 bg-white rounded-lg p-0.5">
+              <ClinicLogo size={28} />
             </span>
-            <span className="text-sm sm:text-base font-bold tracking-tight text-slate-900 truncate">
-              Chaudhari Skin & Dental Care
-            </span>
-          </div>
-
-          <div className="hidden md:flex items-center gap-3 text-xs text-slate-600 whitespace-nowrap">
-            <span className="font-semibold text-slate-900">{activeStaff.name}</span>
-            <span aria-hidden="true">·</span>
-            <span
-              className={`inline-flex items-center gap-1.5 ${
-                syncHealthy ? 'text-emerald-700 font-semibold' : 'text-amber-700'
-              }`}
+            <div className="min-w-0 hidden sm:block">
+              <div className="text-sm font-extrabold tracking-tight leading-tight truncate">
+                {activeClinicProfile?.name || 'Chaudhari Skin & Dental Care'}
+              </div>
+              <div className="text-[10px] text-white/75 flex items-center gap-1.5 leading-tight">
+                <span>Practo Ray ERP</span>
+                <span>·</span>
+                <span className={syncHealthy ? 'text-emerald-300 font-semibold' : 'text-amber-300'}>
+                  {syncLabel}
+                </span>
+              </div>
+            </div>
+            {/* Active Clinic / Visiting City Profile Switcher */}
+            <button
+              type="button"
+              onClick={() => setShowProfilesModal(true)}
+              className="ml-1 inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 px-2.5 py-1 text-[11px] font-bold text-white transition-colors cursor-pointer shrink-0"
+              title="Switch clinic profile or add a Visiting city"
             >
-              <span
-                className={`inline-block w-1.5 h-1.5 rounded-full ${
-                  syncHealthy ? 'bg-emerald-500 animate-live-dot' : 'bg-amber-500'
-                }`}
-                aria-hidden="true"
-              />
-              {syncLabel}
-            </span>
+              {activeClinicProfile?.profileType === 'visiting' ? (
+                <Plane className="w-3.5 h-3.5 text-amber-300" />
+              ) : (
+                <Building2 className="w-3.5 h-3.5 text-[#5ccbf7]" />
+              )}
+              <span className="max-w-[120px] sm:max-w-[180px] truncate">
+                {activeClinicProfile
+                  ? `${activeClinicProfile.profileType === 'visiting' ? 'Visiting: ' : ''}${activeClinicProfile.city}`
+                  : 'Khamgaon'}
+              </span>
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden lg:flex items-center gap-2 text-xs text-white/85 whitespace-nowrap">
+            <span className="font-semibold text-white">{activeStaff.name}</span>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => void handleEnableNotifications()}
@@ -864,28 +947,19 @@ export default function App() {
                     ? 'Notifications are blocked in browser settings'
                     : 'Enable live notifications'
               }
-              className={`tap-chip min-h-[38px] px-2.5 rounded-xl border inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`tap-chip min-h-[36px] px-2.5 rounded-lg border inline-flex items-center gap-1.5 cursor-pointer ${
                 notificationPermission === 'granted'
-                  ? 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
-                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  ? 'border-emerald-300/40 bg-emerald-500/20 text-emerald-100'
+                  : 'border-white/20 bg-white/10 hover:bg-white/20 text-white'
               }`}
             >
-              <Bell
-                className={`w-4 h-4 ${
-                  notificationPermission === 'granted'
-                    ? 'text-emerald-600'
-                    : notificationPermission === 'denied'
-                      ? 'text-slate-400'
-                      : 'text-amber-600'
-                }`}
-                aria-hidden="true"
-              />
-              <span className="hidden lg:inline text-xs font-semibold whitespace-nowrap">
+              <Bell className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden xl:inline text-xs font-semibold whitespace-nowrap">
                 {notificationPermission === 'granted'
-                  ? 'Notifications On'
+                  ? 'Alerts On'
                   : notificationPermission === 'denied'
-                    ? 'Notifications Blocked'
-                    : 'Enable Notifications'}
+                    ? 'Blocked'
+                    : 'Enable Alerts'}
               </span>
             </button>
 
@@ -896,28 +970,106 @@ export default function App() {
                 setSoundMuted((m) => !m);
               }}
               aria-label={soundMuted ? 'Unmute clinic alerts' : 'Mute clinic alerts'}
-              className="tap-chip min-h-[38px] min-w-[38px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center justify-center cursor-pointer"
+              className="tap-chip min-h-[36px] min-w-[36px] px-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center cursor-pointer"
             >
               {soundMuted ? (
-                <VolumeX className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                <VolumeX className="w-4 h-4 text-white/60" aria-hidden="true" />
               ) : (
-                <Volume2 className="w-4 h-4 text-teal-700" aria-hidden="true" />
+                <Volume2 className="w-4 h-4 text-[#5ccbf7]" aria-hidden="true" />
               )}
             </button>
 
             <button
               type="button"
               onClick={handleLockSwitch}
-              className="tap-chip min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="tap-chip min-h-[36px] px-3 py-1.5 rounded-lg bg-[#199fd9] hover:bg-[#1289be] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-              Switch Desk
+              <span className="hidden sm:inline">Switch Desk</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-4">
+      {/* Mobile Practo Module Tabs */}
+      <div className="md:hidden bg-white border-b border-[#e2e6ec] px-2 py-1.5 flex items-center gap-1 overflow-x-auto">
+        {[
+          { id: 'workspace' as const, label: 'OPD Desk', icon: LayoutDashboard },
+          { id: 'calendar' as const, label: 'Calendar', icon: CalendarIcon },
+          { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
+          { id: 'communications' as const, label: 'Messages', icon: MessageSquareText },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = practoView === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setPractoView(item.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
+                active ? 'bg-[#e8f6fd] text-[#0c5d82]' : 'text-slate-600'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-1 min-h-0">
+        {/* Desktop Practo Ray Left Rail */}
+        <aside className="hidden md:flex w-[76px] shrink-0 flex-col items-center gap-1.5 bg-white border-r border-[#e2e6ec] py-3 sticky top-14 h-[calc(100dvh-3.5rem)]">
+          {[
+            { id: 'workspace' as const, label: 'Desk', icon: LayoutDashboard },
+            { id: 'calendar' as const, label: 'Calendar', icon: CalendarIcon },
+            { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
+            { id: 'communications' as const, label: 'Comms', icon: MessageSquareText },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = practoView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setPractoView(item.id)}
+                className={`w-[62px] py-2 rounded-xl flex flex-col items-center gap-1 text-[10px] font-bold transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#e8f6fd] text-[#199fd9]'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+
+          <div className="w-10 h-px bg-[#e2e6ec] my-1" />
+
+          <button
+            type="button"
+            onClick={() => setShowProfilesModal(true)}
+            className="w-[62px] py-2 rounded-xl flex flex-col items-center gap-1 text-[10px] font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
+            title="Primary & Visiting Clinic Profiles"
+          >
+            <Building2 className="w-5 h-5" />
+            <span>Profiles</span>
+          </button>
+
+          <a
+            href="/display"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-[62px] py-2 rounded-xl flex flex-col items-center gap-1 text-[10px] font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            title="Open Waiting Room TV Display"
+          >
+            <Monitor className="w-5 h-5" />
+            <span>TV Screen</span>
+          </a>
+        </aside>
+
+        <main className="flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3 sm:px-5 py-4 space-y-4">
         {/* Live Intercom Alert Banner */}
         {activeAlertsForBanner.length > 0 && (
           <div className="space-y-2 animate-panel-enter" role="region" aria-label="Live clinic intercom alerts">
@@ -965,12 +1117,51 @@ export default function App() {
             </div>
           }
         >
-        {activeStaff.role === 'doctor' && (
+        {practoView === 'calendar' && (
+          <PractoCalendar
+            appointments={clinicData.appointments}
+            doctors={clinicData.staff.filter((s) => s.role === 'doctor' && s.isActive)}
+            patients={clinicData.patients}
+            activeProfile={activeClinicProfile}
+            onCreateAppointment={async (payload) => {
+              await bookAppointment(payload);
+            }}
+            onCheckInAppointment={async (id) => {
+              await checkInAppointment(id);
+            }}
+            onCancelAppointment={async (id) => {
+              await cancelAppointment(id);
+            }}
+            staffFetch={staffFetch}
+          />
+        )}
+
+        {practoView === 'reports' && (
+          <ReportsAndExpensesPanel
+            invoices={clinicData.invoices}
+            staff={clinicData.staff}
+            activeProfile={activeClinicProfile}
+            staffFetch={staffFetch}
+          />
+        )}
+
+        {practoView === 'communications' && (
+          <CommunicationsPanel
+            visits={clinicData.visits}
+            appointments={clinicData.appointments}
+            activeProfile={activeClinicProfile}
+            staffFetch={staffFetch}
+          />
+        )}
+
+        {practoView === 'workspace' && activeStaff.role === 'doctor' && (
           <DoctorWorkspace
             staff={activeStaff}
             staffList={clinicData.staff}
             visits={clinicData.visits}
             patients={clinicData.patients}
+            activeProfile={activeClinicProfile}
+            staffFetch={staffFetch}
             appointments={clinicData.appointments}
             templates={clinicData.templates}
             activePage={resolvedRoute.doctorPage}
@@ -1049,7 +1240,7 @@ export default function App() {
           />
         )}
 
-        {activeStaff.role === 'receptionist' && (
+        {practoView === 'workspace' && activeStaff.role === 'receptionist' && (
           <ReceptionWorkspace
             staffList={clinicData.staff}
             patients={clinicData.patients}
@@ -1157,7 +1348,7 @@ export default function App() {
           />
         )}
 
-        {activeStaff.role === 'super_admin' && (
+        {practoView === 'workspace' && activeStaff.role === 'super_admin' && (
           <SuperAdminWorkspace
             staffToken={staffToken}
             staffList={clinicData.staff}
@@ -1228,6 +1419,28 @@ export default function App() {
         )}
         </Suspense>
       </main>
+      </div>
+
+      {showProfilesModal && (
+        <ClinicProfilesModal
+          profiles={clinicProfiles}
+          activeProfileId={activeClinicProfile?.id ?? null}
+          onSelect={handleSelectClinicProfile}
+          onClose={() => setShowProfilesModal(false)}
+          onSaved={(profiles, selectId) => {
+            setClinicProfiles(profiles);
+            if (selectId) {
+              setActiveProfileId(selectId);
+              try {
+                window.localStorage.setItem('clinic_active_profile_id', String(selectId));
+              } catch {
+                // Ignore storage errors
+              }
+            }
+          }}
+          staffFetch={staffFetch}
+        />
+      )}
 
       {printState && (
         <Suspense fallback={null}>
@@ -1237,6 +1450,7 @@ export default function App() {
             invoice={printState.invoice}
             staffList={clinicData.staff}
             staffFetch={staffFetch}
+            activeProfile={activeClinicProfile}
             onClose={() => setPrintState(null)}
           />
         </Suspense>

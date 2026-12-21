@@ -132,6 +132,82 @@ export interface WhatsAppLogRecord {
   createdAt: string;
 }
 
+export interface ClinicProfileRecord {
+  id: number;
+  name: string;
+  tagline: string;
+  profileType: 'primary' | 'visiting';
+  city: string;
+  address: string;
+  phone: string;
+  email: string;
+  timings: string;
+  defaultFee: number;
+  upiId: string;
+  footerNote: string;
+  isDefault: boolean;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface ClinicExpenseRecord {
+  id: number;
+  clinicProfileId: number | null;
+  expenseDate: string;
+  category: string;
+  title: string;
+  amount: number;
+  paymentMode: string;
+  notes: string;
+  recordedBy: string;
+  createdAt: string;
+}
+
+export interface LabOrderRecord {
+  id: number;
+  visitId: number | null;
+  patientId: number;
+  doctorCode: string;
+  clinicProfileId: number | null;
+  testName: string;
+  category: string;
+  labName: string;
+  status: 'ordered' | 'sample_collected' | 'result_ready' | 'cancelled';
+  resultNotes: string;
+  orderedAt: string;
+  updatedAt: string;
+}
+
+export interface ConsentFormRecord {
+  id: number;
+  patientId: number;
+  visitId: number | null;
+  doctorCode: string;
+  clinicProfileId: number | null;
+  title: string;
+  procedureName: string;
+  content: string;
+  signedBy: string;
+  status: 'signed' | 'pending';
+  signedAt: string;
+}
+
+export interface PatientCommunicationRecord {
+  id: number;
+  patientId: number;
+  patientName: string;
+  phone: string;
+  clinicProfileId: number | null;
+  channel: 'whatsapp' | 'sms' | 'in_app';
+  templateType: 'reminder' | 'follow_up' | 'feedback' | 'custom';
+  message: string;
+  status: 'sent' | 'logged' | 'failed';
+  rating: number | null;
+  feedbackText: string;
+  sentBy: string;
+  createdAt: string;
+}
+
 export interface ClinicBootstrapPayload {
   clinic: {
     name: string;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Download, Loader2, Printer, Send, X } from 'lucide-react';
-import type { InvoiceRecord, StaffProfile, VisitRecord } from '../types/clinic.ts';
+import type { ClinicProfileRecord, InvoiceRecord, StaffProfile, VisitRecord } from '../types/clinic.ts';
 import { formatInr, formatToken } from '../utils/clinicLogic.ts';
 import { UpiQrCard } from './UpiQrCard.tsx';
 
@@ -10,6 +10,7 @@ interface PrintSheetModalProps {
   invoice?: InvoiceRecord | null;
   staffList: StaffProfile[];
   staffFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  activeProfile?: ClinicProfileRecord | null;
   onClose: () => void;
 }
 
@@ -19,6 +20,7 @@ export function PrintSheetModal({
   invoice,
   staffList,
   staffFetch,
+  activeProfile,
   onClose,
 }: PrintSheetModalProps) {
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -197,12 +199,19 @@ export function PrintSheetModal({
           {/* Letterhead */}
           <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b-2 border-slate-900">
             <div>
-              <h2 className="text-xl font-extrabold tracking-tight text-slate-900">
-                Chaudhari Skin & Dental Care Multispeciality Clinic
+              <h2 className="text-xl font-extrabold tracking-tight text-[#28328c]">
+                {activeProfile?.name || 'Chaudhari Skin & Dental Care Multispeciality Clinic'}
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                Khamgaon, Dist. Buldhana, Maharashtra · Skin & Cosmetology · Multispeciality Dental Care
+                {activeProfile
+                  ? `${activeProfile.address || activeProfile.city}${activeProfile.tagline ? ` · ${activeProfile.tagline}` : ''}${activeProfile.phone ? ` · ${activeProfile.phone}` : ''}`
+                  : 'Khamgaon, Dist. Buldhana, Maharashtra · Skin & Cosmetology · Multispeciality Dental Care'}
               </p>
+              {activeProfile?.profileType === 'visiting' && (
+                <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700 mt-0.5">
+                  Visiting Clinic — {activeProfile.city}{activeProfile.timings ? ` · ${activeProfile.timings}` : ''}
+                </p>
+              )}
             </div>
             <div className="text-right">
               <div className="text-sm font-bold text-slate-900">{doctor?.name ?? visit.doctorCode}</div>

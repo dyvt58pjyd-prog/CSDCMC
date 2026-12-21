@@ -6,12 +6,19 @@
     --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-sans: 'DM Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --practo-navy: #28328c;
+    --practo-navy-dark: #1d256b;
+    --practo-blue: #199fd9;
+    --practo-blue-hover: #1289be;
+    --practo-sky-soft: #e8f6fd;
+    --practo-canvas: #f0f2f5;
+    --practo-border: #e2e6ec;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: var(--practo-canvas);
+    color: #1e293b;
     -webkit-font-smoothing: antialiased;
     overscroll-behavior-y: contain;
   }

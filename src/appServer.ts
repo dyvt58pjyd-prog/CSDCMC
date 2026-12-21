@@ -61,6 +61,7 @@ import {
   generateInvoicePdf,
   generatePrescriptionPdf,
 } from './services/pdfGenerator.ts';
+import { registerPractoRoutes } from './services/practoRoutes.ts';
 import {
   resolveWhatsAppConfig,
   sendBillAndPrescriptionOnWhatsApp,
@@ -2105,6 +2106,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       res.status(500).json({ error: message });
     }
   });
+
+  registerPractoRoutes(app, requireStaffSession, logAudit);
 
   return app;
 }
