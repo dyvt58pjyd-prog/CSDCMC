@@ -180,6 +180,11 @@ export function PatientDirectoryTab({
         if (depts && !depts.has(activeDepartment)) {
           return false;
         }
+        // When a doctor is viewing a locked department, ensure patients without a matching dept record
+        // are hidden unless they were just loaded from the department-scoped server list.
+        if (lockedDepartment && depts && depts.size > 0 && !depts.has(lockedDepartment)) {
+          return false;
+        }
       }
       if (!q) return true;
       return (

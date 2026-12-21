@@ -83,7 +83,7 @@ const STORAGE_TOKEN_KEY = 'clinic_staff_token';
 const STORAGE_STAFF_KEY = 'clinic_active_staff';
 
 function getWorkspaceCacheKey(staffCode?: string | null): string {
-  return `clinic_workspace_cache_v2_${staffCode || 'anon'}`;
+  return `clinic_workspace_cache_v3_${staffCode || 'anon'}`;
 }
 
 function readCachedWorkspace(staffCode?: string | null): ClinicBootstrapPayload | null {
