@@ -6,6 +6,7 @@ import {
   Building2,
   Calendar as CalendarIcon,
   Check,
+  Home,
   IndianRupee,
   LayoutDashboard,
   Lock,
@@ -43,6 +44,7 @@ import { StaffLoginGate } from './components/StaffLoginGate.tsx';
 import { ClinicProfilesModal } from './components/ClinicProfilesModal.tsx';
 import { DoctorSelfDeskPanel } from './components/DoctorSelfDeskPanel.tsx';
 import { PractoCalendar } from './components/PractoCalendar.tsx';
+import { PractoDashboard } from './components/PractoDashboard.tsx';
 import { ReportsAndExpensesPanel } from './components/ReportsAndExpensesPanel.tsx';
 import { CommunicationsPanel } from './components/CommunicationsPanel.tsx';
 const DoctorWorkspace = lazy(() =>
@@ -120,7 +122,7 @@ export default function App() {
   });
   const [showProfilesModal, setShowProfilesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
-  const [practoView, setPractoView] = useState<'workspace' | 'calendar' | 'reports' | 'communications'>('workspace');
+  const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'reports' | 'communications'>('dashboard');
 
   const seenAlertIdsRef = useRef<Set<number>>(new Set());
   const seenVisitIdsRef = useRef<Set<number>>(new Set());
@@ -1025,6 +1027,7 @@ export default function App() {
       {/* Mobile Practo Module Tabs */}
       <div className="md:hidden bg-white border-b border-[#e2e6ec] px-2 py-1.5 flex items-center gap-1 overflow-x-auto">
         {[
+          { id: 'dashboard' as const, label: 'Home', icon: Home },
           { id: 'workspace' as const, label: 'OPD Desk', icon: LayoutDashboard },
           { id: 'calendar' as const, label: 'Calendar', icon: CalendarIcon },
           { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
@@ -1052,6 +1055,7 @@ export default function App() {
         {/* Desktop Practo Ray Left Rail */}
         <aside className="hidden md:flex w-[76px] shrink-0 flex-col items-center gap-1.5 bg-white border-r border-[#e2e6ec] py-3 sticky top-14 h-[calc(100dvh-3.5rem)]">
           {[
+            { id: 'dashboard' as const, label: 'Home', icon: Home },
             { id: 'workspace' as const, label: 'Desk', icon: LayoutDashboard },
             { id: 'calendar' as const, label: 'Calendar', icon: CalendarIcon },
             { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
@@ -1148,6 +1152,24 @@ export default function App() {
             </div>
           }
         >
+        {practoView === 'dashboard' && (
+          <PractoDashboard
+            activeStaff={activeStaff}
+            staffList={clinicData.staff}
+            patients={clinicData.patients}
+            visits={clinicData.visits}
+            invoices={clinicData.invoices}
+            appointments={clinicData.appointments}
+            activeProfile={activeClinicProfile}
+            onGoView={(view) => setPractoView(view)}
+            onOpenProfiles={() => setShowProfilesModal(true)}
+            onOpenDoctorDesk={
+              activeStaff.role === 'doctor' ? (tab) => setDoctorDeskTab(tab) : undefined
+            }
+            onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
+          />
+        )}
+
         {practoView === 'calendar' && (
           <PractoCalendar
             appointments={clinicData.appointments}
