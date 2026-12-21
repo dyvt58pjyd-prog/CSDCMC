@@ -27,9 +27,11 @@ import {
 
 function wrapDbError(context: string, error: unknown): Error {
   console.error(`${context}:`, error);
-  const errObj = error as { code?: string; message?: string } | null;
-  const code = errObj?.code ? ` (${errObj.code})` : '';
-  return new Error(`Database error in ${context}${code}. Please try again.`, { cause: error });
+  const errObj = error as { code?: string; message?: string; cause?: { code?: string; message?: string; detail?: string } } | null;
+  const code = errObj?.code || errObj?.cause?.code;
+  const detail = errObj?.cause?.detail || errObj?.cause?.message || errObj?.message || '';
+  const suffix = [code ? `code ${code}` : '', detail ? detail.slice(0, 140) : ''].filter(Boolean).join(': ');
+  return new Error(`Database error in ${context}${suffix ? ` (${suffix})` : ''}.`, { cause: error });
 }
 
 export async function getOrCreateUser(uid: string, email: string, displayName: string) {
