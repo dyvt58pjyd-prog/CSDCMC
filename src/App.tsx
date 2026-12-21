@@ -6,11 +6,13 @@ import {
   Building2,
   Calendar as CalendarIcon,
   Check,
+  IndianRupee,
   LayoutDashboard,
   Lock,
   MessageSquareText,
   Monitor,
   Plane,
+  UserPlus,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -39,6 +41,7 @@ import { useNeonRealtimeAlerts } from './hooks/useNeonRealtimeAlerts.ts';
 import { ClinicLogo } from './components/ClinicLogo.tsx';
 import { StaffLoginGate } from './components/StaffLoginGate.tsx';
 import { ClinicProfilesModal } from './components/ClinicProfilesModal.tsx';
+import { DoctorSelfDeskPanel } from './components/DoctorSelfDeskPanel.tsx';
 import { PractoCalendar } from './components/PractoCalendar.tsx';
 import { ReportsAndExpensesPanel } from './components/ReportsAndExpensesPanel.tsx';
 import { CommunicationsPanel } from './components/CommunicationsPanel.tsx';
@@ -116,6 +119,7 @@ export default function App() {
     }
   });
   const [showProfilesModal, setShowProfilesModal] = useState(false);
+  const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
   const [practoView, setPractoView] = useState<'workspace' | 'calendar' | 'reports' | 'communications'>('workspace');
 
   const seenAlertIdsRef = useRef<Set<number>>(new Set());
@@ -930,6 +934,33 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {activeStaff.role === 'doctor' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setDoctorDeskTab('register')}
+                  className="tap-chip min-h-[36px] px-2.5 sm:px-3 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  title="Register & check in a patient (Reception mode)"
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-[#5ccbf7]" />
+                  <span className="hidden lg:inline">Register</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDoctorDeskTab('billing')}
+                  className="tap-chip min-h-[36px] px-2.5 sm:px-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  title="Collect pending bills (Reception mode)"
+                >
+                  <IndianRupee className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Collect Bill</span>
+                  {clinicData.invoices.filter((i) => i.status !== 'paid').length > 0 && (
+                    <span className="rounded-full bg-white text-emerald-700 px-1.5 py-0.2 text-[10px] font-extrabold">
+                      {clinicData.invoices.filter((i) => i.status !== 'paid').length}
+                    </span>
+                  )}
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => void handleEnableNotifications()}
@@ -1420,6 +1451,95 @@ export default function App() {
         </Suspense>
       </main>
       </div>
+
+      {doctorDeskTab && activeStaff.role === 'doctor' && (
+        <DoctorSelfDeskPanel
+          initialTab={doctorDeskTab}
+          doctor={activeStaff}
+          patients={clinicData.patients}
+          invoices={clinicData.invoices}
+          visits={clinicData.visits}
+          activeProfile={activeClinicProfile}
+          onClose={() => setDoctorDeskTab(null)}
+          onCreatePatient={async (payload) => {
+            const res = await staffFetch('/api/patients', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            const data = (await res.json()) as {
+              patient?: PatientRecord;
+              reusedExisting?: boolean;
+              error?: string;
+            };
+            if (!res.ok || !data.patient) {
+              throw new Error(data.error || 'Failed to register patient');
+            }
+            const saved = data.patient;
+            setClinicData((prev) => {
+              if (!prev) return prev;
+              const exists = prev.patients.some((p) => p.id === saved.id);
+              return {
+                ...prev,
+                patients: exists
+                  ? prev.patients.map((p) => (p.id === saved.id ? saved : p))
+                  : [saved, ...prev.patients],
+              };
+            });
+            return { patient: saved, reusedExisting: Boolean(data.reusedExisting) };
+          }}
+          onCheckIn={async (payload) => {
+            const res = await staffFetch('/api/visits/checkin', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            const data = (await res.json()) as { visit?: VisitRecord; error?: string };
+            if (!res.ok || !data.visit) {
+              throw new Error(data.error || 'Check-in failed');
+            }
+            setClinicData((prev) => {
+              if (!prev) return prev;
+              if (prev.visits.some((v) => v.id === data.visit!.id)) return prev;
+              return { ...prev, visits: [...prev.visits, data.visit!] };
+            });
+            return data.visit;
+          }}
+          onSettleInvoice={async (invoiceId, payload) => {
+            const res = await staffFetch(`/api/invoices/${invoiceId}/pay`, {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            const data = (await res.json()) as {
+              invoice?: InvoiceRecord;
+              visit?: VisitRecord;
+              error?: string;
+            };
+            if (!res.ok || !data.invoice) {
+              throw new Error(data.error || 'Payment failed');
+            }
+            setClinicData((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                invoices: prev.invoices.map((i) =>
+                  i.id === data.invoice!.id ? data.invoice! : i,
+                ),
+                visits: data.visit
+                  ? prev.visits.map((v) => (v.id === data.visit!.id ? data.visit! : v))
+                  : prev.visits,
+              };
+            });
+            return data.invoice;
+          }}
+          onOpenPrintRx={(visit) => {
+            setDoctorDeskTab(null);
+            setPrintState({ mode: 'rx', visit });
+          }}
+          onOpenPrintReceipt={(visit, invoice) => {
+            setDoctorDeskTab(null);
+            setPrintState({ mode: 'receipt', visit, invoice });
+          }}
+        />
+      )}
 
       {showProfilesModal && (
         <ClinicProfilesModal

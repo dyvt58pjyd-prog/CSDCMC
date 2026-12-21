@@ -1057,8 +1057,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     requireStaffSession,
     async (req: StaffAuthRequest, res: Response) => {
       try {
-        if (!['receptionist', 'super_admin'].includes(req.staff?.role ?? '')) {
-          res.status(403).json({ error: 'Only Reception or Super Admin can collect payments.' });
+        if (!['receptionist', 'super_admin', 'doctor'].includes(req.staff?.role ?? '')) {
+          res.status(403).json({ error: 'Only Reception, Doctor, or Super Admin can collect payments.' });
           return;
         }
         const invoiceId = Number(req.params['id']);
