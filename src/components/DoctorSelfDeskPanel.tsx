@@ -86,13 +86,14 @@ export function DoctorSelfDeskPanel({
   const [registerBusy, setRegisterBusy] = useState(false);
   const [registerMsg, setRegisterMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  // Billing state
+  // Billing state (scoped to the doctor's own department)
+  const dept: Department = doctor.department === 'dental' ? 'dental' : 'skin';
   const pendingInvoices = useMemo(
     () =>
       invoices
-        .filter((inv) => inv.status !== 'paid')
+        .filter((inv) => inv.status !== 'paid' && inv.department === dept)
         .sort((a, b) => (a.id === focusInvoiceId ? -1 : b.id === focusInvoiceId ? 1 : b.id - a.id)),
-    [invoices, focusInvoiceId],
+    [invoices, focusInvoiceId, dept],
   );
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<number | null>(
     focusInvoiceId ?? pendingInvoices[0]?.id ?? null,
@@ -125,7 +126,6 @@ export function DoctorSelfDeskPanel({
       .slice(0, 6);
   }, [patients, searchQuery]);
 
-  const dept: Department = doctor.department === 'dental' ? 'dental' : 'skin';
   const defaultFee = activeProfile?.defaultFee || doctor.defaultFee || 300;
 
   const handleRegisterAndCheckIn = async (e: React.FormEvent) => {

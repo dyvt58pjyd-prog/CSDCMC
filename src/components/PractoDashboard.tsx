@@ -62,23 +62,34 @@ export function PractoDashboard({
 }: PractoDashboardProps) {
   const today = getTodayYmd();
 
+  const lockedDept: 'skin' | 'dental' | null =
+    activeStaff.role === 'doctor' &&
+    (activeStaff.department === 'skin' || activeStaff.department === 'dental')
+      ? activeStaff.department
+      : null;
+
   const stats = useMemo(() => {
-    const todayAppts = appointments.filter((a) => a.appointmentDate === today);
+    const todayAppts = appointments.filter(
+      (a) => a.appointmentDate === today && (!lockedDept || a.department === lockedDept),
+    );
     const scheduledAppts = todayAppts.filter((a) => a.status === 'scheduled').length;
     const checkedInAppts = todayAppts.filter((a) => a.status === 'checked_in').length;
 
-    const todayVisits = visits.filter((v) => v.visitDate === today);
+    const todayVisits = visits.filter(
+      (v) => v.visitDate === today && (!lockedDept || v.department === lockedDept),
+    );
     const waiting = todayVisits.filter((v) => v.status === 'waiting').length;
     const inCabin = todayVisits.filter((v) => v.status === 'in_cabin' || v.status === 'in_consultation').length;
     const billingPending = todayVisits.filter((v) => v.status === 'billing_pending').length;
     const completed = todayVisits.filter((v) => v.status === 'completed').length;
 
-    const todayInvoices = invoices.filter((i) => (i.visit?.visitDate || i.createdAt.slice(0, 10)) === today);
+    const deptInvoices = lockedDept ? invoices.filter((i) => i.department === lockedDept) : invoices;
+    const todayInvoices = deptInvoices.filter((i) => (i.visit?.visitDate || i.createdAt.slice(0, 10)) === today);
     const collectedToday = todayInvoices.reduce((s, i) => s + i.paidAmount, 0);
-    const pendingDues = invoices
+    const pendingDues = deptInvoices
       .filter((i) => i.status !== 'paid')
       .reduce((s, i) => s + Math.max(0, i.total - i.paidAmount), 0);
-    const unpaidCount = invoices.filter((i) => i.status !== 'paid').length;
+    const unpaidCount = deptInvoices.filter((i) => i.status !== 'paid').length;
 
     const byMode: Record<string, number> = { UPI: 0, Cash: 0, Card: 0 };
     for (const inv of todayInvoices) {
@@ -117,7 +128,7 @@ export function PractoDashboard({
       dentalRev,
       followUpsDue,
     };
-  }, [appointments, visits, invoices, today]);
+  }, [appointments, visits, invoices, today, lockedDept]);
 
   const greetingHour = new Date().getHours();
   const greeting = greetingHour < 12 ? 'Good morning' : greetingHour < 17 ? 'Good afternoon' : 'Good evening';
@@ -446,6 +457,7 @@ export function PractoDashboard({
             </div>
             {[
               {
+                id: 'skin',
                 label: 'Dermatology / Skin',
                 visits: stats.skinVisits,
                 rev: stats.skinRev,
@@ -453,13 +465,16 @@ export function PractoDashboard({
                 bar: 'bg-[#199fd9]',
               },
               {
+                id: 'dental',
                 label: 'Dental Care',
                 visits: stats.dentalVisits,
                 rev: stats.dentalRev,
                 pct: Math.round((stats.dentalVisits / totalDeptVisits) * 100),
                 bar: 'bg-[#28328c]',
               },
-            ].map((d) => (
+            ]
+              .filter((d) => !lockedDept || d.id === lockedDept)
+              .map((d) => (
               <div key={d.label} className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-700">{d.label}</span>

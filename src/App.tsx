@@ -1223,6 +1223,7 @@ export default function App() {
           <ReportsAndExpensesPanel
             invoices={clinicData.invoices}
             staff={clinicData.staff}
+            activeStaff={activeStaff}
             activeProfile={activeClinicProfile}
             staffFetch={staffFetch}
           />

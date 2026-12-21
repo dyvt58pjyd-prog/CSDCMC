@@ -19,6 +19,7 @@ import { getTodayYmd } from '../utils/clinicLogic.ts';
 interface ReportsAndExpensesPanelProps {
   invoices: InvoiceRecord[];
   staff: StaffProfile[];
+  activeStaff: StaffProfile;
   activeProfile: ClinicProfileRecord | null;
   staffFetch: (input: string, init?: RequestInit) => Promise<Response>;
 }
@@ -44,12 +45,19 @@ function subtractDays(ymd: string, days: number): string {
 export function ReportsAndExpensesPanel({
   invoices,
   staff,
+  activeStaff,
   activeProfile,
   staffFetch,
 }: ReportsAndExpensesPanelProps) {
+  const lockedDept: 'skin' | 'dental' | null =
+    activeStaff.role === 'doctor' &&
+    (activeStaff.department === 'skin' || activeStaff.department === 'dental')
+      ? activeStaff.department
+      : null;
   const today = getTodayYmd();
   const [range, setRange] = useState<'today' | '7d' | '30d' | 'all'>('today');
-  const [deptFilter, setDeptFilter] = useState<'all' | 'skin' | 'dental'>('all');
+  const [deptFilter, setDeptFilter] = useState<'all' | 'skin' | 'dental'>(lockedDept ?? 'all');
+  const effectiveDept: 'all' | 'skin' | 'dental' = lockedDept ?? deptFilter;
   const [expenses, setExpenses] = useState<ClinicExpenseRecord[]>([]);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
@@ -88,10 +96,10 @@ export function ReportsAndExpensesPanel({
 
   const filteredInvoices = useMemo(
     () =>
-      deptFilter === 'all'
+      effectiveDept === 'all'
         ? dateInvoices
-        : dateInvoices.filter((inv) => inv.department === deptFilter),
-    [dateInvoices, deptFilter],
+        : dateInvoices.filter((inv) => inv.department === effectiveDept),
+    [dateInvoices, effectiveDept],
   );
 
   const deptTotals = useMemo(() => {
@@ -233,24 +241,30 @@ export function ReportsAndExpensesPanel({
             ))}
           </div>
 
-          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
-            {[
-              { id: 'all' as const, label: 'Combined' },
-              { id: 'skin' as const, label: 'Skin Only' },
-              { id: 'dental' as const, label: 'Dental Only' },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setDeptFilter(opt.id)}
-                className={`px-3 py-1 rounded-md text-xs font-bold ${
-                  deptFilter === opt.id ? 'bg-[#28328c] text-white shadow-sm' : 'text-slate-600'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          {lockedDept ? (
+            <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-[#28328c] text-white text-xs font-bold">
+              {lockedDept === 'skin' ? 'Skin Department Only' : 'Dental Department Only'}
+            </span>
+          ) : (
+            <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+              {[
+                { id: 'all' as const, label: 'Combined' },
+                { id: 'skin' as const, label: 'Skin Only' },
+                { id: 'dental' as const, label: 'Dental Only' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDeptFilter(opt.id)}
+                  className={`px-3 py-1 rounded-md text-xs font-bold ${
+                    deptFilter === opt.id ? 'bg-[#28328c] text-white shadow-sm' : 'text-slate-600'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <button
           type="button"
@@ -262,11 +276,14 @@ export function ReportsAndExpensesPanel({
       </div>
 
       {/* Independent Department Revenue Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className={`grid grid-cols-1 ${lockedDept ? '' : 'sm:grid-cols-2'} gap-3`}>
+        {(!lockedDept || lockedDept === 'skin') && (
         <div
-          onClick={() => setDeptFilter(deptFilter === 'skin' ? 'all' : 'skin')}
-          className={`cursor-pointer rounded-xl border p-4 transition-all ${
-            deptFilter === 'skin'
+          onClick={() => {
+            if (!lockedDept) setDeptFilter(deptFilter === 'skin' ? 'all' : 'skin');
+          }}
+          className={`${lockedDept ? '' : 'cursor-pointer'} rounded-xl border p-4 transition-all ${
+            effectiveDept === 'skin'
               ? 'border-[#199fd9] bg-[#e8f6fd] ring-2 ring-[#199fd9]/30'
               : 'border-[#e2e6ec] bg-white hover:border-[#199fd9]/50'
           }`}
@@ -286,11 +303,15 @@ export function ReportsAndExpensesPanel({
             Billed: ₹{deptTotals.skin.billed.toLocaleString('en-IN')} · Pending: ₹{deptTotals.skin.pending.toLocaleString('en-IN')}
           </div>
         </div>
+        )}
 
+        {(!lockedDept || lockedDept === 'dental') && (
         <div
-          onClick={() => setDeptFilter(deptFilter === 'dental' ? 'all' : 'dental')}
-          className={`cursor-pointer rounded-xl border p-4 transition-all ${
-            deptFilter === 'dental'
+          onClick={() => {
+            if (!lockedDept) setDeptFilter(deptFilter === 'dental' ? 'all' : 'dental');
+          }}
+          className={`${lockedDept ? '' : 'cursor-pointer'} rounded-xl border p-4 transition-all ${
+            effectiveDept === 'dental'
               ? 'border-[#28328c] bg-indigo-50 ring-2 ring-[#28328c]/25'
               : 'border-[#e2e6ec] bg-white hover:border-[#28328c]/40'
           }`}
@@ -310,6 +331,7 @@ export function ReportsAndExpensesPanel({
             Billed: ₹{deptTotals.dental.billed.toLocaleString('en-IN')} · Pending: ₹{deptTotals.dental.pending.toLocaleString('en-IN')}
           </div>
         </div>
+        )}
       </div>
 
       {/* KPI Cards */}
