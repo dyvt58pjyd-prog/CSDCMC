@@ -368,8 +368,7 @@ export function CertificatesModal({
 
     <div class="body-text">${escHtml(bodyText)}</div>
 
-    <div class="closing">
-      <div class="stamp-box">Official Clinic<br>Seal / Stamp</div>
+    <div class="closing" style="justify-content:flex-end;">
       <div class="sign-box">
         <div class="sign-space"></div>
         <div class="sign-line">${escHtml(doctor.name)}</div>
@@ -593,10 +592,7 @@ export function CertificatesModal({
             <p className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed font-serif">
               {bodyText}
             </p>
-            <div className="pt-3 flex items-end justify-between text-[10px] text-slate-400">
-              <span className="border border-dashed border-slate-300 rounded px-3 py-1.5 uppercase font-bold">
-                Clinic Stamp
-              </span>
+            <div className="pt-3 flex items-end justify-end text-[10px] text-slate-400">
               <div className="text-right border-t border-slate-400 pt-1 min-w-[120px] text-slate-700 font-bold">
                 {doctor.name}
               </div>
