@@ -554,11 +554,21 @@ export async function getProfileScopedIds(profileId: number): Promise<{
   appointmentIds: Set<number>;
 }> {
   await ensurePractoTables();
+  const primaryId = await getPrimaryClinicProfileId();
+  const isPrimary = primaryId === profileId;
   const [pRes, vRes, iRes, aRes] = await Promise.all([
-    db.execute(sql`SELECT id FROM patients WHERE clinic_profile_id = ${profileId}`),
-    db.execute(sql`SELECT id FROM visits WHERE clinic_profile_id = ${profileId}`),
-    db.execute(sql`SELECT id FROM invoices WHERE clinic_profile_id = ${profileId}`),
-    db.execute(sql`SELECT id FROM appointments WHERE clinic_profile_id = ${profileId}`),
+    isPrimary
+      ? db.execute(sql`SELECT id FROM patients WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
+      : db.execute(sql`SELECT id FROM patients WHERE clinic_profile_id = ${profileId}`),
+    isPrimary
+      ? db.execute(sql`SELECT id FROM visits WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
+      : db.execute(sql`SELECT id FROM visits WHERE clinic_profile_id = ${profileId}`),
+    isPrimary
+      ? db.execute(sql`SELECT id FROM invoices WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
+      : db.execute(sql`SELECT id FROM invoices WHERE clinic_profile_id = ${profileId}`),
+    isPrimary
+      ? db.execute(sql`SELECT id FROM appointments WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
+      : db.execute(sql`SELECT id FROM appointments WHERE clinic_profile_id = ${profileId}`),
   ]);
   return {
     patientIds: new Set((pRes.rows ?? []).map((r) => Number((r as { id: number }).id))),

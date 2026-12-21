@@ -999,6 +999,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           timeSlot: body.timeSlot,
           reason: body.reason,
         });
+        const activeProfileId = await resolveRequestProfileId(req);
+        if (activeProfileId && created) {
+          await tagRecordProfile('appointments', created.id, activeProfileId);
+        }
         broadcastEvent('appointment:created', created);
         await logAudit(
           req.staff,
@@ -2015,6 +2019,9 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         timeSlot,
         reason: `Online booking${body.reason?.trim() ? `: ${body.reason.trim().slice(0, 160)}` : ''}`,
       });
+      if (created && activeProfileId) {
+        await tagRecordProfile('appointments', created.id, activeProfileId);
+      }
       if (created) {
         broadcastEvent('appointment:created', created);
       }
