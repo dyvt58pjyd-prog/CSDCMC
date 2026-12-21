@@ -137,17 +137,22 @@ export async function ensurePractoTables(): Promise<void> {
       }
 
       // Ensure clinic_profile_id exists on core tables for strict multi-profile isolation
-      await db.execute(sql`ALTER TABLE patients ADD COLUMN IF NOT EXISTS clinic_profile_id integer`);
-      await db.execute(sql`ALTER TABLE visits ADD COLUMN IF NOT EXISTS clinic_profile_id integer`);
-      await db.execute(sql`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS clinic_profile_id integer`);
-      await db.execute(sql`ALTER TABLE appointments ADD COLUMN IF NOT EXISTS clinic_profile_id integer`);
-
-      // Backfill existing legacy rows to the Primary clinic profile so no existing data is lost
-      if (primaryId) {
-        await db.execute(sql`UPDATE patients SET clinic_profile_id = ${primaryId} WHERE clinic_profile_id IS NULL`);
-        await db.execute(sql`UPDATE visits SET clinic_profile_id = ${primaryId} WHERE clinic_profile_id IS NULL`);
-        await db.execute(sql`UPDATE invoices SET clinic_profile_id = ${primaryId} WHERE clinic_profile_id IS NULL`);
-        await db.execute(sql`UPDATE appointments SET clinic_profile_id = ${primaryId} WHERE clinic_profile_id IS NULL`);
+      for (const tbl of ['patients', 'visits', 'invoices', 'appointments'] as const) {
+        try {
+          const colCheck = await db.execute(sql`
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = ${tbl} AND column_name = 'clinic_profile_id'
+            LIMIT 1
+          `);
+          if (!colCheck.rows?.length) {
+            await db.execute(sql.raw(`ALTER TABLE ${tbl} ADD COLUMN IF NOT EXISTS clinic_profile_id integer`));
+            if (primaryId) {
+              await db.execute(sql.raw(`UPDATE ${tbl} SET clinic_profile_id = ${primaryId} WHERE clinic_profile_id IS NULL`));
+            }
+          }
+        } catch (err) {
+          console.error(`ensurePractoTables migration warning on ${tbl}:`, err);
+        }
       }
     })().catch((error) => {
       practoTablesPromise = null;

@@ -27,7 +27,9 @@ import {
 
 function wrapDbError(context: string, error: unknown): Error {
   console.error(`${context}:`, error);
-  return new Error('Database operation failed. Please try again.', { cause: error });
+  const errObj = error as { code?: string; message?: string } | null;
+  const code = errObj?.code ? ` (${errObj.code})` : '';
+  return new Error(`Database error in ${context}${code}. Please try again.`, { cause: error });
 }
 
 export async function getOrCreateUser(uid: string, email: string, displayName: string) {
@@ -201,24 +203,37 @@ export async function createPatient(input: {
       .from(patients);
     const nextNum = Number(countRes[0]?.maxId ?? 0) + 101;
     const year = new Date().getFullYear();
-    const uhid = `CSD-${year}-${String(nextNum).padStart(4, '0')}`;
+    const cleanAge = Number.isFinite(Number(input.age))
+      ? Math.max(0, Math.min(120, Math.round(Number(input.age))))
+      : 0;
+    const insertValues = (uhid: string) => ({
+      uhid,
+      fullName: input.fullName.trim(),
+      age: cleanAge,
+      gender: input.gender || 'Female',
+      phone: cleanPhone,
+      address: (input.address ?? '').trim(),
+      city: (input.city ?? 'Khamgaon').trim() || 'Khamgaon',
+      allergies: (input.allergies ?? '').trim(),
+      bloodGroup: (input.bloodGroup ?? '').trim(),
+      medicalHistory: (input.medicalHistory ?? '').trim(),
+    });
 
-    const rows = await db
-      .insert(patients)
-      .values({
-        uhid,
-        fullName: input.fullName.trim(),
-        age: Math.max(0, Math.min(120, Math.round(input.age))),
-        gender: input.gender,
-        phone: cleanPhone,
-        address: (input.address ?? '').trim(),
-        city: (input.city ?? 'Khamgaon').trim() || 'Khamgaon',
-        allergies: (input.allergies ?? '').trim(),
-        bloodGroup: (input.bloodGroup ?? '').trim(),
-        medicalHistory: (input.medicalHistory ?? '').trim(),
-      })
-      .returning();
-    return { patient: rows[0], reusedExisting: false };
+    const uhid = `CSD-${year}-${String(nextNum).padStart(4, '0')}`;
+    try {
+      const rows = await db.insert(patients).values(insertValues(uhid)).returning();
+      return { patient: rows[0], reusedExisting: false };
+    } catch (insertErr) {
+      const code = (insertErr as { code?: string; cause?: { code?: string } } | null)?.code
+        ?? (insertErr as { cause?: { code?: string } } | null)?.cause?.code;
+      if (code === '23505') {
+        const suffix = Math.floor(100 + Math.random() * 900);
+        const fallbackUhid = `CSD-${year}-${String(nextNum).padStart(4, '0')}-${suffix}`;
+        const rows = await db.insert(patients).values(insertValues(fallbackUhid)).returning();
+        return { patient: rows[0], reusedExisting: false };
+      }
+      throw insertErr;
+    }
   } catch (error) {
     throw wrapDbError('createPatient', error);
   }
