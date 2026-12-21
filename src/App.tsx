@@ -776,6 +776,26 @@ export default function App() {
     await loadWorkspace(data.staffToken);
   };
 
+  // Automatically unlock alert audio & request browser notification permission on first interaction
+  useEffect(() => {
+    const activate = () => {
+      unlockClinicAudio();
+      if (getBrowserNotificationState() === 'default') {
+        void requestBrowserNotificationPermission().then((result) => {
+          setNotificationPermission(result);
+        });
+      }
+      window.removeEventListener('pointerdown', activate);
+      window.removeEventListener('keydown', activate);
+    };
+    window.addEventListener('pointerdown', activate, { passive: true });
+    window.addEventListener('keydown', activate, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', activate);
+      window.removeEventListener('keydown', activate);
+    };
+  }, []);
+
   const handleEnableNotifications = async () => {
     unlockClinicAudio();
     const result = await requestBrowserNotificationPermission();
