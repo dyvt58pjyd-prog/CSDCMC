@@ -56,13 +56,26 @@ export function CertificatesModal({
       : staffList.find((s) => s.role === 'doctor')?.code ?? activeStaff.code,
   );
 
-  // Fields
+  // Core & Detailed Clinical Fields
   const [issueDate, setIssueDate] = useState(today);
+  const [regNo, setRegNo] = useState('');
   const [fromDate, setFromDate] = useState(today);
   const [toDate, setToDate] = useState(today);
+  const [resumeDate, setResumeDate] = useState('');
+  const [chiefComplaints, setChiefComplaints] = useState('');
+  const [clinicalFindings, setClinicalFindings] = useState('');
   const [condition, setCondition] = useState('');
+  const [treatmentGiven, setTreatmentGiven] = useState('');
+  const [vitalsBp, setVitalsBp] = useState('');
+  const [vitalsPulse, setVitalsPulse] = useState('');
+  const [vitalsTemp, setVitalsTemp] = useState('');
+  const [vitalsSpo2, setVitalsSpo2] = useState('');
   const [purpose, setPurpose] = useState('joining work / college / travel');
+  const [fitnessStatus, setFitnessStatus] = useState<'Medically Fit' | 'Temporarily Unfit' | 'Fit with Restrictions'>('Medically Fit');
   const [referredTo, setReferredTo] = useState('');
+  const [referralUrgency, setReferralUrgency] = useState<'Routine' | 'Priority' | 'Urgent'>('Routine');
+  const [investigations, setInvestigations] = useState('');
+  const [followUpDate, setFollowUpDate] = useState('');
   const [extraNote, setExtraNote] = useState('');
 
   const doctors = useMemo(
@@ -106,16 +119,41 @@ export function CertificatesModal({
         ? 'Medical Fitness Certificate'
         : 'Specialist Referral Letter';
 
+  const vitalsSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (vitalsBp.trim()) parts.push(`BP: ${vitalsBp.trim()} mmHg`);
+    if (vitalsPulse.trim()) parts.push(`Pulse: ${vitalsPulse.trim()} bpm`);
+    if (vitalsTemp.trim()) parts.push(`Temp: ${vitalsTemp.trim()} °F`);
+    if (vitalsSpo2.trim()) parts.push(`SpO2: ${vitalsSpo2.trim()}%`);
+    return parts.join('  ·  ');
+  }, [vitalsBp, vitalsPulse, vitalsTemp, vitalsSpo2]);
+
+  const clinicalRows = useMemo(() => {
+    const rows: Array<{ label: string; value: string }> = [];
+    if (chiefComplaints.trim()) rows.push({ label: 'Chief Complaints', value: chiefComplaints.trim() });
+    if (clinicalFindings.trim()) rows.push({ label: 'Clinical Findings', value: clinicalFindings.trim() });
+    if (condition.trim()) rows.push({ label: certType === 'referral' ? 'Provisional Diagnosis' : 'Diagnosis / Condition', value: condition.trim() });
+    if (treatmentGiven.trim()) rows.push({ label: 'Treatment / Procedures', value: treatmentGiven.trim() });
+    if (vitalsSummary) rows.push({ label: 'Vitals at Exam', value: vitalsSummary });
+    if (certType === 'referral' && investigations.trim()) {
+      rows.push({ label: 'Investigations Attached', value: investigations.trim() });
+    }
+    if (followUpDate) rows.push({ label: 'Follow-Up Date', value: followUpDate });
+    return rows;
+  }, [chiefComplaints, clinicalFindings, condition, treatmentGiven, vitalsSummary, certType, investigations, followUpDate]);
+
   const bodyText = useMemo(() => {
-    const pName = patient ? `${patient.fullName} (${patient.age}y / ${patient.gender}, UHID: ${patient.uhid})` : 'the patient';
+    const pName = patient
+      ? `${patient.fullName} (${patient.age} Years / ${patient.gender}, UHID: ${patient.uhid})`
+      : 'the patient';
     if (certType === 'sick_leave') {
-      return `This is to certify that ${pName} was examined at ${clinicName}, ${clinicCity} on ${issueDate} and is suffering from ${condition.trim() || 'medical/dental condition'}. He/She is advised rest and medical care for ${daysCount} day(s), from ${fromDate} to ${toDate}.${extraNote.trim() ? ` ${extraNote.trim()}` : ''}`;
+      return `This is to certify that ${pName} was examined clinically at ${clinicName}, ${clinicCity} on ${issueDate} and diagnosed with ${condition.trim() || 'the medical/dental condition detailed below'}. He/She is advised rest and continued medical care for ${daysCount} day(s), from ${fromDate} to ${toDate}${resumeDate ? `, and is expected to be fit to resume normal duties on ${resumeDate}` : ''}.${extraNote.trim() ? `\n\nRecommendations: ${extraNote.trim()}` : ''}`;
     }
     if (certType === 'fitness') {
-      return `This is to certify that ${pName} has been examined clinically at ${clinicName}, ${clinicCity} on ${issueDate} and is found medically fit for ${purpose.trim() || 'routine duties'}.${extraNote.trim() ? ` ${extraNote.trim()}` : ''}`;
+      return `This is to certify that ${pName} was examined clinically at ${clinicName}, ${clinicCity} on ${issueDate}. Based on the clinical examination and history available, the patient is found ${fitnessStatus.toUpperCase()} for ${purpose.trim() || 'routine duties'}.${extraNote.trim() ? `\n\nRemarks / Restrictions: ${extraNote.trim()}` : ''}`;
     }
-    return `Respected ${referredTo.trim() || 'Colleague'},\n\nI am referring ${pName} for your expert evaluation and further management regarding ${condition.trim() || 'clinical findings'}.${extraNote.trim() ? `\n\nClinical Notes: ${extraNote.trim()}` : ''}\n\nThank you for your kind consideration.`;
-  }, [certType, patient, clinicName, clinicCity, issueDate, condition, daysCount, fromDate, toDate, purpose, referredTo, extraNote]);
+    return `Respected ${referredTo.trim() || 'Colleague'},\n\nI am referring ${pName} (${referralUrgency.toUpperCase()} priority) for your expert evaluation and further management of ${condition.trim() || 'the clinical findings summarized below'}.${extraNote.trim() ? `\n\nSpecific Request / Notes: ${extraNote.trim()}` : ''}\n\nThank you for your kind consideration and prompt care.`;
+  }, [certType, patient, clinicName, clinicCity, issueDate, condition, daysCount, fromDate, toDate, resumeDate, fitnessStatus, purpose, referredTo, referralUrgency, extraNote]);
 
   const handlePrint = () => {
     const win = window.open('', '_blank', 'width=860,height=920');
@@ -297,7 +335,8 @@ export function CertificatesModal({
       </div>
       <div class="doctor-info">
         <div class="doctor-name">${escHtml(doctor.name)}</div>
-        <div class="doctor-cred">${escHtml(doctor.credentials)}</div>
+        <div class="doc-cred">${escHtml(doctor.credentials)}</div>
+        ${regNo.trim() ? `<div class="doctor-cred">Reg. No: ${escHtml(regNo.trim())}</div>` : ''}
         <div class="doctor-cred">${escHtml(clinicCity)}</div>
       </div>
     </div>
@@ -338,11 +377,26 @@ export function CertificatesModal({
 
     <div class="body-content">${escHtml(bodyText)}</div>
 
+    ${clinicalRows.length > 0 ? `
+    <div style="margin-top:22px;background:#f8fafc;border-left:3px solid #199fd9;border-radius:0 8px 8px 0;padding:14px 18px;">
+      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#28328c;margin-bottom:10px;">Clinical Summary</div>
+      ${clinicalRows.map((r) => `
+        <div style="display:flex;gap:12px;font-size:12px;line-height:1.55;margin-bottom:6px;">
+          <div style="min-width:165px;font-weight:600;color:#64748b;">${escHtml(r.label)}</div>
+          <div style="color:#0f172a;font-weight:500;flex:1;">${escHtml(r.value)}</div>
+        </div>`).join('')}
+    </div>` : ''}
+
+    <div style="margin-top:22px;font-size:10.5px;color:#64748b;line-height:1.5;">
+      <strong>Declaration:</strong> This certificate is issued strictly on the basis of clinical examination conducted on ${escHtml(issueDate)} at the patient&apos;s request for official / medical purposes.
+    </div>
+
     <div class="sign-section">
       <div class="sign-block">
         <div class="sign-space"></div>
         <div class="sign-name">${escHtml(doctor.name)}</div>
         <div class="sign-cred">${escHtml(doctor.credentials)}</div>
+        ${regNo.trim() ? `<div class="sign-cred">Reg. No: ${escHtml(regNo.trim())}</div>` : ''}
       </div>
     </div>
 
@@ -368,7 +422,8 @@ export function CertificatesModal({
       window.alert('No mobile number saved for this patient.');
       return;
     }
-    const msg = `*${clinicName} (${clinicCity})*\n*${title.toUpperCase()}*\nDate: ${issueDate}\n\n${bodyText}\n\n— ${doctor.name}`;
+    const detailsText = clinicalRows.map((r) => `• ${r.label}: ${r.value}`).join('\n');
+    const msg = `*${clinicName} (${clinicCity})*\n*${title.toUpperCase()}*\nRef: ${certRefNo} | Date: ${issueDate}\n\n${bodyText}${detailsText ? `\n\n*Clinical Summary:*\n${detailsText}` : ''}\n\n— ${doctor.name}${regNo.trim() ? ` (Reg: ${regNo.trim()})` : ''}`;
     openWhatsAppShare(patient.phone, msg);
   };
 
@@ -468,19 +523,19 @@ export function CertificatesModal({
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
               />
             </label>
+            <label className="block sm:col-span-2">
+              <span className="font-semibold text-slate-600">Doctor Reg. No. (MMC / State Dental Council — Optional)</span>
+              <input
+                value={regNo}
+                onChange={(e) => setRegNo(e.target.value)}
+                placeholder="e.g. MMC-2019/04/1234 or A-12345"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
           </div>
 
           {certType === 'sick_leave' && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <label className="block sm:col-span-1">
-                <span className="font-semibold text-slate-600">Condition / Diagnosis</span>
-                <input
-                  value={condition}
-                  onChange={(e) => setCondition(e.target.value)}
-                  placeholder="e.g. Acute viral / post-extraction"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                />
-              </label>
               <label className="block">
                 <span className="font-semibold text-slate-600">Rest From</span>
                 <input
@@ -499,50 +554,151 @@ export function CertificatesModal({
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </label>
+              <label className="block">
+                <span className="font-semibold text-slate-600">Fit to Resume On</span>
+                <input
+                  type="date"
+                  value={resumeDate}
+                  onChange={(e) => setResumeDate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </label>
             </div>
           )}
 
           {certType === 'fitness' && (
-            <label className="block text-xs">
-              <span className="font-semibold text-slate-600">Fit For (Purpose)</span>
-              <input
-                value={purpose}
-                onChange={(e) => setPurpose(e.target.value)}
-                placeholder="e.g. joining work / college / travel / sports"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-              />
-            </label>
-          )}
-
-          {certType === 'referral' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <label className="block">
-                <span className="font-semibold text-slate-600">Referred To (Doctor / Hospital)</span>
-                <input
-                  value={referredTo}
-                  onChange={(e) => setReferredTo(e.target.value)}
-                  placeholder="e.g. Dr. Deshmukh, ENT Specialist"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-                />
+                <span className="font-semibold text-slate-600">Fitness Status</span>
+                <select
+                  value={fitnessStatus}
+                  onChange={(e) => setFitnessStatus(e.target.value as typeof fitnessStatus)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-semibold"
+                >
+                  <option value="Medically Fit">Medically Fit</option>
+                  <option value="Fit with Restrictions">Fit with Restrictions</option>
+                  <option value="Temporarily Unfit">Temporarily Unfit</option>
+                </select>
               </label>
               <label className="block">
-                <span className="font-semibold text-slate-600">Reason / Provisional Diagnosis</span>
+                <span className="font-semibold text-slate-600">Fit For (Purpose)</span>
                 <input
-                  value={condition}
-                  onChange={(e) => setCondition(e.target.value)}
-                  placeholder="e.g. Further evaluation / biopsy / imaging"
+                  value={purpose}
+                  onChange={(e) => setPurpose(e.target.value)}
+                  placeholder="e.g. joining work / college / travel / sports"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </label>
             </div>
           )}
 
+          {certType === 'referral' && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <label className="block sm:col-span-2">
+                <span className="font-semibold text-slate-600">Referred To (Doctor / Hospital / City)</span>
+                <input
+                  value={referredTo}
+                  onChange={(e) => setReferredTo(e.target.value)}
+                  placeholder="e.g. Dr. Deshmukh, ENT Specialist, Akola"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-600">Priority / Urgency</span>
+                <select
+                  value={referralUrgency}
+                  onChange={(e) => setReferralUrgency(e.target.value as typeof referralUrgency)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-semibold"
+                >
+                  <option value="Routine">Routine</option>
+                  <option value="Priority">Priority</option>
+                  <option value="Urgent">Urgent</option>
+                </select>
+              </label>
+            </div>
+          )}
+
+          {/* Detailed Clinical Section */}
+          <div className="rounded-xl border border-[#e2e6ec] bg-slate-50/70 p-3.5 space-y-3 text-xs">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#28328c]">
+              Detailed Clinical Information
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block">
+                <span className="font-semibold text-slate-600">Chief Complaints / Symptoms</span>
+                <input
+                  value={chiefComplaints}
+                  onChange={(e) => setChiefComplaints(e.target.value)}
+                  placeholder="e.g. Pain & swelling in lower molar for 3 days"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-600">
+                  {certType === 'referral' ? 'Provisional Diagnosis' : 'Diagnosis / Condition'}
+                </span>
+                <input
+                  value={condition}
+                  onChange={(e) => setCondition(e.target.value)}
+                  placeholder="e.g. Acute apical periodontitis / Allergic dermatitis"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-600">Clinical Findings / Examination</span>
+                <input
+                  value={clinicalFindings}
+                  onChange={(e) => setClinicalFindings(e.target.value)}
+                  placeholder="e.g. Tenderness on percussion #46, mild edema"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-600">Treatment / Procedures Given</span>
+                <input
+                  value={treatmentGiven}
+                  onChange={(e) => setTreatmentGiven(e.target.value)}
+                  placeholder="e.g. Access opening, antibiotics & analgesics"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <input value={vitalsBp} onChange={(e) => setVitalsBp(e.target.value)} placeholder="BP (120/80)" className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+              <input value={vitalsPulse} onChange={(e) => setVitalsPulse(e.target.value)} placeholder="Pulse (72 bpm)" className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+              <input value={vitalsTemp} onChange={(e) => setVitalsTemp(e.target.value)} placeholder="Temp (98.6 °F)" className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+              <input value={vitalsSpo2} onChange={(e) => setVitalsSpo2(e.target.value)} placeholder="SpO2 (98%)" className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {certType === 'referral' && (
+                <label className="block">
+                  <span className="font-semibold text-slate-600">Investigations Attached</span>
+                  <input
+                    value={investigations}
+                    onChange={(e) => setInvestigations(e.target.value)}
+                    placeholder="e.g. OPG X-ray, CBC, HbA1c"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                </label>
+              )}
+              <label className="block">
+                <span className="font-semibold text-slate-600">Next Follow-Up Date</span>
+                <input
+                  type="date"
+                  value={followUpDate}
+                  onChange={(e) => setFollowUpDate(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </label>
+            </div>
+          </div>
+
           <label className="block text-xs">
-            <span className="font-semibold text-slate-600">Additional Clinical Note (Optional)</span>
+            <span className="font-semibold text-slate-600">Additional Advice / Remarks (Optional)</span>
             <input
               value={extraNote}
               onChange={(e) => setExtraNote(e.target.value)}
-              placeholder="Any extra advice, medication note, or remarks..."
+              placeholder="Any restrictions, dietary advice, or specific remarks..."
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
             />
           </label>
@@ -587,6 +743,20 @@ export function CertificatesModal({
             <p className="text-xs sm:text-[13px] text-slate-700 whitespace-pre-wrap leading-relaxed">
               {bodyText}
             </p>
+
+            {clinicalRows.length > 0 && (
+              <div className="rounded-r-lg border-l-3 border-l-[#199fd9] bg-slate-50 p-3 space-y-1.5 text-[11px]">
+                <div className="text-[9px] font-bold uppercase tracking-wider text-[#28328c]">
+                  Clinical Summary
+                </div>
+                {clinicalRows.map((r) => (
+                  <div key={r.label} className="flex flex-col sm:flex-row sm:gap-3">
+                    <span className="font-semibold text-slate-500 sm:min-w-[140px]">{r.label}:</span>
+                    <span className="text-slate-800">{r.value}</span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="pt-4 flex justify-end">
               <div className="text-right border-t border-slate-300 pt-1.5 min-w-[160px]">
