@@ -134,7 +134,7 @@ export async function listPatients(search?: string, department?: 'skin' | 'denta
         .from(patients)
         .where(deptFilter ? and(deptFilter, searchCond) : searchCond)
         .orderBy(desc(patients.id))
-        .limit(80);
+        .limit(200);
     }
 
     if (deptFilter) {
@@ -143,10 +143,10 @@ export async function listPatients(search?: string, department?: 'skin' | 'denta
         .from(patients)
         .where(deptFilter)
         .orderBy(desc(patients.id))
-        .limit(120);
+        .limit(500);
     }
 
-    return await db.select().from(patients).orderBy(desc(patients.id)).limit(120);
+    return await db.select().from(patients).orderBy(desc(patients.id)).limit(500);
   } catch (error) {
     throw wrapDbError('listPatients', error);
   }

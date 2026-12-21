@@ -47,6 +47,11 @@ import { DoctorSelfDeskPanel } from './components/DoctorSelfDeskPanel.tsx';
 import { PractoCalendar } from './components/PractoCalendar.tsx';
 import { PractoDashboard } from './components/PractoDashboard.tsx';
 import { PractoSidebar } from './components/PractoSidebar.tsx';
+const PatientDirectoryTab = lazy(() =>
+  import('./components/PatientDirectoryTab.tsx').then((m) => ({
+    default: m.PatientDirectoryTab,
+  })),
+);
 import { ReportsAndExpensesPanel } from './components/ReportsAndExpensesPanel.tsx';
 import { CommunicationsPanel } from './components/CommunicationsPanel.tsx';
 const DoctorWorkspace = lazy(() =>
@@ -76,11 +81,15 @@ import {
 
 const STORAGE_TOKEN_KEY = 'clinic_staff_token';
 const STORAGE_STAFF_KEY = 'clinic_active_staff';
-const WORKSPACE_CACHE_KEY = 'clinic_workspace_cache_v1';
 
-function readCachedWorkspace(): ClinicBootstrapPayload | null {
+function getWorkspaceCacheKey(staffCode?: string | null): string {
+  return `clinic_workspace_cache_v2_${staffCode || 'anon'}`;
+}
+
+function readCachedWorkspace(staffCode?: string | null): ClinicBootstrapPayload | null {
+  if (!staffCode) return null;
   try {
-    const raw = window.localStorage.getItem(WORKSPACE_CACHE_KEY);
+    const raw = window.localStorage.getItem(getWorkspaceCacheKey(staffCode));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ClinicBootstrapPayload;
     return parsed?.clinic ? parsed : null;
@@ -89,9 +98,10 @@ function readCachedWorkspace(): ClinicBootstrapPayload | null {
   }
 }
 
-function writeCachedWorkspace(data: ClinicBootstrapPayload): void {
+function writeCachedWorkspace(staffCode: string | undefined, data: ClinicBootstrapPayload): void {
+  if (!staffCode) return;
   try {
-    window.localStorage.setItem(WORKSPACE_CACHE_KEY, JSON.stringify(data));
+    window.localStorage.setItem(getWorkspaceCacheKey(staffCode), JSON.stringify(data));
   } catch {
     // Ignore storage quota errors
   }
@@ -118,11 +128,11 @@ export default function App() {
   const [staffToken, setStaffToken] = useState(initialSession.token);
   const [activeStaff, setActiveStaff] = useState<StaffProfile | null>(initialSession.staff);
   const [clinicData, setClinicData] = useState<ClinicBootstrapPayload | null>(() =>
-    initialSession.token ? readCachedWorkspace() : null,
+    initialSession.token ? readCachedWorkspace(initialSession.staff?.code) : null,
   );
   const [supportsWs, setSupportsWs] = useState<boolean>(false);
   const [loadingWorkspace, setLoadingWorkspace] = useState(
-    Boolean(initialSession.token) && !readCachedWorkspace(),
+    Boolean(initialSession.token) && !readCachedWorkspace(initialSession.staff?.code),
   );
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -151,7 +161,7 @@ export default function App() {
   });
   const [showProfilesModal, setShowProfilesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
-  const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'reports' | 'communications'>('dashboard');
+  const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('clinic_sidebar_collapsed') === '1';
@@ -378,7 +388,7 @@ export default function App() {
           setStaffToken('');
           setClinicData(null);
           try {
-            window.localStorage.removeItem(WORKSPACE_CACHE_KEY);
+            window.localStorage.removeItem(getWorkspaceCacheKey(activeStaffRef.current?.code));
           } catch {
             // Ignore storage errors
           }
@@ -426,7 +436,7 @@ export default function App() {
           );
         }
         setClinicData(data);
-        writeCachedWorkspace(data);
+        writeCachedWorkspace(activeStaffRef.current?.code, data);
       } catch {
         // Keep displaying cached data on poor/offline connection
       } finally {
@@ -1124,6 +1134,7 @@ export default function App() {
               (a) => a.appointmentDate === clinicData.clinic.today && a.status !== 'cancelled',
             ).length
           }
+          patientCount={clinicData.patients.length}
           unpaidCount={clinicData.invoices.filter((i) => i.status !== 'paid').length}
           syncLabel={syncLabel}
           syncHealthy={syncHealthy}
@@ -1216,6 +1227,20 @@ export default function App() {
               await cancelAppointment(id);
             }}
             staffFetch={staffFetch}
+          />
+        )}
+
+        {practoView === 'patients' && (
+          <PatientDirectoryTab
+            patients={clinicData.patients}
+            visits={clinicData.visits}
+            appointments={clinicData.appointments}
+            onFetchPatientHistory={fetchPatientHistory}
+            onUpdatePatient={updatePatientRecord}
+            onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
+            onOpenPrintReceipt={(visit, invoice) =>
+              setPrintState({ mode: 'receipt', visit, invoice })
+            }
           />
         )}
 

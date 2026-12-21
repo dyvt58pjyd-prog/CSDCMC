@@ -41,7 +41,7 @@ interface PractoDashboardProps {
   invoices: InvoiceRecord[];
   appointments: AppointmentRecord[];
   activeProfile: ClinicProfileRecord | null;
-  onGoView: (view: 'workspace' | 'calendar' | 'reports' | 'communications') => void;
+  onGoView: (view: 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications') => void;
   onOpenProfiles: () => void;
   onOpenDoctorDesk?: (tab: 'register' | 'billing') => void;
   onOpenPrintRx: (visit: VisitRecord) => void;
@@ -287,7 +287,7 @@ export function PractoDashboard({
             icon: Users,
             iconBg: 'bg-amber-50 text-amber-600',
             accent: 'border-t-4 border-t-amber-500',
-            onClick: () => onGoView('communications'),
+            onClick: () => onGoView('patients'),
           },
         ].map((kpi, idx) => {
           const Icon = kpi.icon;

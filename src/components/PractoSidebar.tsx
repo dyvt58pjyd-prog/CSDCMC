@@ -14,11 +14,18 @@ import {
   Monitor,
   Plane,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import type { ClinicProfileRecord, StaffProfile } from '../types/clinic.ts';
 
-export type PractoViewId = 'dashboard' | 'workspace' | 'calendar' | 'reports' | 'communications';
+export type PractoViewId =
+  | 'dashboard'
+  | 'workspace'
+  | 'calendar'
+  | 'patients'
+  | 'reports'
+  | 'communications';
 
 interface PractoSidebarProps {
   activeView: PractoViewId;
@@ -31,6 +38,7 @@ interface PractoSidebarProps {
   activeProfile: ClinicProfileRecord | null;
   liveQueueCount: number;
   todayApptCount: number;
+  patientCount: number;
   unpaidCount: number;
   syncLabel: string;
   syncHealthy: boolean;
@@ -50,6 +58,7 @@ export function PractoSidebar({
   activeProfile,
   liveQueueCount,
   todayApptCount,
+  patientCount,
   unpaidCount,
   syncLabel,
   syncHealthy,
@@ -232,6 +241,14 @@ export function PractoSidebar({
               badge={todayApptCount}
               badgeTone="sky"
               onClick={() => onSelectView('calendar')}
+            />
+            <NavBtn
+              icon={Users}
+              label="Patients & Records"
+              active={activeView === 'patients'}
+              badge={patientCount}
+              badgeTone="indigo"
+              onClick={() => onSelectView('patients')}
             />
           </div>
 
