@@ -23,7 +23,7 @@ async function runSeedOnce(): Promise<void> {
         {
           code: 'dr_rajanikant',
           name: 'Dr. Rajanikant Arvind Chaudhari',
-          credentials: 'MBBS, DDV (Mumbai)',
+          credentials: 'M.B.B.S., D.D.V. (Mumbai) · त्वचारोग तज्ञ, केस विकार तज्ञ, सौंदर्य विषयक तज्ञ, कुष्ठरोग तज्ञ व गुप्तरोग तज्ञ',
           department: 'skin',
           role: 'doctor',
           pinHash: hashPin('1111'),

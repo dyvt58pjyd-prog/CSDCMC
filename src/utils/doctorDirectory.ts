@@ -12,8 +12,10 @@ export interface DoctorDisplayInfo {
 const KNOWN_DOCTORS: Record<string, DoctorDisplayInfo> = {
   dr_rajanikant: {
     name: 'Dr. Rajanikant Arvind Chaudhari',
-    credentials: 'MBBS, DDV (Mumbai)',
-    specialty: 'Skin, Hair & Cosmetology Specialist',
+    marathiName: 'डॉ. रजनीकांत अरविंद चौधरी',
+    credentials: 'M.B.B.S., D.D.V. (Mumbai)',
+    specialty: 'Skin, Hair, Cosmetology, Leprosy & STD Specialist',
+    marathiSpecialty: 'त्वचारोग तज्ञ, केस विकार तज्ञ, सौंदर्य विषयक तज्ञ, कुष्ठरोग तज्ञ व गुप्तरोग तज्ञ',
     departmentLabel: 'Dermatology & Cosmetology Department',
   },
   dr_shrutika: {
