@@ -43,7 +43,10 @@ const BeforeAfterPhotosPanel = lazy(() =>
 function directoryStaffFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   try {
-    const token = window.sessionStorage.getItem('clinic_staff_token') ?? '';
+    const token =
+      window.localStorage.getItem('clinic_staff_token') ??
+      window.sessionStorage.getItem('clinic_staff_token') ??
+      '';
     if (token) headers.set('Authorization', `Bearer ${token}`);
   } catch {
     // Ignore storage access errors
@@ -129,7 +132,9 @@ export function PatientDirectoryTab({
     setDateError('');
     const token =
       typeof window !== 'undefined'
-        ? window.sessionStorage.getItem('clinic_staff_token') ?? ''
+        ? window.localStorage.getItem('clinic_staff_token') ??
+          window.sessionStorage.getItem('clinic_staff_token') ??
+          ''
         : '';
     void fetch(`/api/visits?date=${encodeURIComponent(visitDate)}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},

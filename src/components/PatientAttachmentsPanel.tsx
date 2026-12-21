@@ -73,7 +73,10 @@ export function PatientAttachmentsPanel({ patientId }: PatientAttachmentsPanelPr
 
   const authHeaders = useCallback((): Record<string, string> => {
     try {
-      const token = window.sessionStorage.getItem(STORAGE_TOKEN_KEY) ?? '';
+      const token =
+        window.localStorage.getItem(STORAGE_TOKEN_KEY) ??
+        window.sessionStorage.getItem(STORAGE_TOKEN_KEY) ??
+        '';
       return token ? { Authorization: `Bearer ${token}` } : {};
     } catch {
       return {};

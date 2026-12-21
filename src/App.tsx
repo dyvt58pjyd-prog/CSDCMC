@@ -428,7 +428,9 @@ export default function App() {
           setStaffToken('');
           setClinicData(null);
           try {
-            window.localStorage.removeItem(getWorkspaceCacheKey(activeStaffRef.current?.code));
+            window.localStorage.removeItem(
+              getWorkspaceCacheKey(activeStaffRef.current?.code, activeProfileIdRef.current),
+            );
           } catch {
             // Ignore storage errors
           }
