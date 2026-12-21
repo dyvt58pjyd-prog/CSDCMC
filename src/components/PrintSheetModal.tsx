@@ -433,9 +433,13 @@ export function PrintSheetModal({
                       </div>
                     )}
                   </div>
-                  {invoice.paymentMode === 'UPI' && invoice.total > 0 && (
+                  {invoice.status !== 'paid' && invoice.paymentMode === 'UPI' && invoice.total > invoice.paidAmount && (
                     <div className="pt-4 border-t border-slate-200 flex justify-center">
-                      <UpiQrCard amount={invoice.total} note={invoice.invoiceNumber} compact />
+                      <UpiQrCard
+                        amount={Math.max(0, invoice.total - invoice.paidAmount)}
+                        note={invoice.invoiceNumber}
+                        compact
+                      />
                     </div>
                   )}
                 </>
