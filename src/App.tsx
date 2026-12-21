@@ -1021,7 +1021,7 @@ export default function App() {
                 setSoundMuted((m) => !m);
               }}
               aria-label={soundMuted ? 'Unmute clinic alerts' : 'Mute clinic alerts'}
-              className="tap-chip min-h-[36px] min-w-[36px] px-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center cursor-pointer"
+              className="hidden sm:inline-flex tap-chip min-h-[36px] min-w-[36px] px-2 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-white items-center justify-center cursor-pointer"
             >
               {soundMuted ? (
                 <VolumeX className="w-4 h-4 text-white/60" aria-hidden="true" />
@@ -1033,10 +1033,10 @@ export default function App() {
             <button
               type="button"
               onClick={handleLockSwitch}
-              className="tap-chip min-h-[36px] px-3 py-1.5 rounded-lg bg-[#199fd9] hover:bg-[#1289be] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="hidden sm:inline-flex tap-chip min-h-[36px] px-3 py-1.5 rounded-lg bg-[#199fd9] hover:bg-[#1289be] text-white text-xs font-bold items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Switch Desk</span>
+              <span>Switch Desk</span>
             </button>
           </div>
         </div>

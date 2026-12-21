@@ -203,6 +203,32 @@ a {
   animation: practoPulseRing 2s infinite;
 }
 
+@keyframes practoDrawerLeft {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes practoBackdropFade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.practo-drawer-left {
+  animation: practoDrawerLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.practo-backdrop-fade {
+  animation: practoBackdropFade 0.2s ease-out both;
+}
+
 @keyframes clinicSheetUp {
   0% {
     opacity: 0;

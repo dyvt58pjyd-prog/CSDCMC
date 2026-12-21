@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   BarChart3,
   Building2,
@@ -56,6 +57,20 @@ export function PractoSidebar({
   onOpenDoctorDesk,
   onLockSwitch,
 }: PractoSidebarProps) {
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileOpen, onCloseMobile]);
+
   const selectAndClose = (fn: () => void) => {
     fn();
     onCloseMobile();
@@ -97,7 +112,7 @@ export function PractoSidebar({
           type="button"
           onClick={() => selectAndClose(onClick)}
           title={isCompact ? label : undefined}
-          className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer ${
+          className={`w-full min-h-[44px] flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold transition-colors cursor-pointer ${
             isCompact ? 'justify-center px-0' : ''
           } ${
             active
@@ -135,7 +150,7 @@ export function PractoSidebar({
         rel="noopener noreferrer"
         title={isCompact ? label : undefined}
         onClick={() => onCloseMobile()}
-        className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors ${
+        className={`w-full min-h-[44px] flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors ${
           isCompact ? 'justify-center px-0' : ''
         }`}
       >
@@ -314,13 +329,13 @@ export function PractoSidebar({
 
       {/* Mobile Slide-Over Drawer */}
       {mobileOpen && (
-        <div className="md:hidden fixed inset-0 z-50 flex">
+        <div className="md:hidden fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Clinic navigation menu">
           <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] practo-backdrop-fade"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 w-[272px] max-w-[85vw] bg-white h-full shadow-2xl animate-sheet-up">
+          <aside className="relative z-10 w-[280px] max-w-[85vw] bg-white h-[100dvh] shadow-2xl practo-drawer-left pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
             {renderNavContent(false, true)}
           </aside>
         </div>
