@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  FileBadge2,
   IndianRupee,
   LayoutDashboard,
   MessageCircle,
@@ -43,6 +44,7 @@ interface PractoDashboardProps {
   activeProfile: ClinicProfileRecord | null;
   onGoView: (view: 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications') => void;
   onOpenProfiles: () => void;
+  onOpenCertificates?: () => void;
   onOpenDoctorDesk?: (tab: 'register' | 'billing') => void;
   onOpenPrintRx: (visit: VisitRecord) => void;
 }
@@ -57,6 +59,7 @@ export function PractoDashboard({
   activeProfile,
   onGoView,
   onOpenProfiles,
+  onOpenCertificates,
   onOpenDoctorDesk,
   onOpenPrintRx,
 }: PractoDashboardProps) {
@@ -191,6 +194,17 @@ export function PractoDashboard({
       color: 'bg-rose-50 text-rose-700 border-rose-200',
       onClick: onOpenProfiles,
     },
+    ...(onOpenCertificates
+      ? [
+          {
+            label: 'Certificates',
+            sub: 'Leave, Fitness, Ref',
+            icon: FileBadge2,
+            color: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+            onClick: onOpenCertificates,
+          },
+        ]
+      : []),
   ];
 
   return (

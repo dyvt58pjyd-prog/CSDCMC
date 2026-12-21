@@ -43,6 +43,7 @@ import { useNeonRealtimeAlerts } from './hooks/useNeonRealtimeAlerts.ts';
 import { ClinicLogo } from './components/ClinicLogo.tsx';
 import { StaffLoginGate } from './components/StaffLoginGate.tsx';
 import { ClinicProfilesModal } from './components/ClinicProfilesModal.tsx';
+import { CertificatesModal } from './components/CertificatesModal.tsx';
 import { DoctorSelfDeskPanel } from './components/DoctorSelfDeskPanel.tsx';
 import { PractoCalendar } from './components/PractoCalendar.tsx';
 import { PractoDashboard } from './components/PractoDashboard.tsx';
@@ -177,6 +178,7 @@ export default function App() {
   const activeProfileIdRef = useRef<number | null>(activeProfileId);
   activeProfileIdRef.current = activeProfileId;
   const [showProfilesModal, setShowProfilesModal] = useState(false);
+  const [showCertificatesModal, setShowCertificatesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
   const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -1222,6 +1224,7 @@ export default function App() {
           syncLabel={syncLabel}
           syncHealthy={syncHealthy}
           onOpenProfiles={() => setShowProfilesModal(true)}
+          onOpenCertificates={() => setShowCertificatesModal(true)}
           onOpenDoctorDesk={
             activeStaff.role === 'doctor' ? (tab) => setDoctorDeskTab(tab) : undefined
           }
@@ -1287,6 +1290,7 @@ export default function App() {
             activeProfile={activeClinicProfile}
             onGoView={(view) => goPractoView(view)}
             onOpenProfiles={() => setShowProfilesModal(true)}
+          onOpenCertificates={() => setShowCertificatesModal(true)}
             onOpenDoctorDesk={
               activeStaff.role === 'doctor' ? (tab) => setDoctorDeskTab(tab) : undefined
             }
@@ -1742,6 +1746,16 @@ export default function App() {
             setDoctorDeskTab(null);
             setPrintState({ mode: 'receipt', visit, invoice });
           }}
+        />
+      )}
+
+      {showCertificatesModal && (
+        <CertificatesModal
+          patients={clinicData.patients}
+          activeStaff={activeStaff}
+          staffList={clinicData.staff}
+          activeProfile={activeClinicProfile}
+          onClose={() => setShowCertificatesModal(false)}
         />
       )}
 

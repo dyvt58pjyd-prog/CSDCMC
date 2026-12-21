@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  FileBadge2,
   Home,
   IndianRupee,
   LayoutDashboard,
@@ -43,6 +44,7 @@ interface PractoSidebarProps {
   syncLabel: string;
   syncHealthy: boolean;
   onOpenProfiles: () => void;
+  onOpenCertificates?: () => void;
   onOpenDoctorDesk?: (tab: 'register' | 'billing') => void;
   onLockSwitch: () => void;
 }
@@ -63,6 +65,7 @@ export function PractoSidebar({
   syncLabel,
   syncHealthy,
   onOpenProfiles,
+  onOpenCertificates,
   onOpenDoctorDesk,
   onLockSwitch,
 }: PractoSidebarProps) {
@@ -299,6 +302,13 @@ export function PractoSidebar({
               }
               onClick={onOpenProfiles}
             />
+            {onOpenCertificates && (
+              <NavBtn
+                icon={FileBadge2}
+                label="Certificates & Letters"
+                onClick={onOpenCertificates}
+              />
+            )}
             <ExtLink icon={Monitor} label="Waiting TV Display" href="/display" />
             <ExtLink icon={CalendarIcon} label="Online Booking Page" href="/book" />
           </div>
