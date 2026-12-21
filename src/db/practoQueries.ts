@@ -105,27 +105,49 @@ export async function ensurePractoTables(): Promise<void> {
       `);
 
       // Seed the primary clinic profile if none exists yet
-      const existing = await db.execute(sql`SELECT COUNT(*)::int AS cnt FROM clinic_profiles`);
-      const countRow = existing.rows?.[0] as { cnt?: number } | undefined;
-      if (!countRow || Number(countRow.cnt ?? 0) === 0) {
-        await db.execute(sql`
-          INSERT INTO clinic_profiles (
-            name, tagline, profile_type, city, address, phone, email, timings, default_fee, footer_note, is_default, is_active
-          ) VALUES (
-            'Chaudhari Skin & Dental Care Clinic',
-            'Multispeciality Dermatology & Dental Care',
-            'primary',
-            'Khamgaon',
-            'Khamgaon, Buldhana District, Maharashtra',
-            '',
-            '',
-            '10:00 AM - 2:00 PM | 5:30 PM - 8:30 PM',
-            300,
-            'Thank you for visiting Chaudhari Skin & Dental Care Clinic.',
-            true,
-            true
-          )
-        `);
+      const existing = await db.execute(sql`SELECT id FROM clinic_profiles WHERE is_default = true ORDER BY id ASC LIMIT 1`);
+      let primaryId: number | null = existing.rows?.[0] ? Number((existing.rows[0] as { id: number }).id) : null;
+      if (!primaryId) {
+        const anyRes = await db.execute(sql`SELECT COUNT(*)::int AS cnt FROM clinic_profiles`);
+        const countRow = anyRes.rows?.[0] as { cnt?: number } | undefined;
+        if (!countRow || Number(countRow.cnt ?? 0) === 0) {
+          const inserted = await db.execute(sql`
+            INSERT INTO clinic_profiles (
+              name, tagline, profile_type, city, address, phone, email, timings, default_fee, footer_note, is_default, is_active
+            ) VALUES (
+              'Chaudhari Skin & Dental Care Clinic',
+              'Multispeciality Dermatology & Dental Care',
+              'primary',
+              'Khamgaon',
+              'Khamgaon, Buldhana District, Maharashtra',
+              '',
+              '',
+              '10:00 AM - 2:00 PM | 5:30 PM - 8:30 PM',
+              300,
+              'Thank you for visiting Chaudhari Skin & Dental Care Clinic.',
+              true,
+              true
+            ) RETURNING id
+          `);
+          primaryId = inserted.rows?.[0] ? Number((inserted.rows[0] as { id: number }).id) : null;
+        } else {
+          const firstRes = await db.execute(sql`SELECT id FROM clinic_profiles ORDER BY id ASC LIMIT 1`);
+          primaryId = firstRes.rows?.[0] ? Number((firstRes.rows[0] as { id: number }).id) : null;
+        }
+      }
+
+      // Ensure clinic_profile_id exists on core tables for strict multi-profile isolation
+      await db.execute(sql`ALTER TABLE patients ADD COLUMN IF NOT EXISTS clinic_profile_id integer`);
+      await db.execute(sql`ALTER TABLE visits ADD COLUMN IF NOT EXISTS clinic_profile_id integer`);
+      await db.execute(sql`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS clinic_profile_id integer`);
+      await db.execute(sql`ALTER TABLE appointments ADD COLUMN IF NOT EXISTS clinic_profile_id integer`);
+
+      // Backfill existing legacy rows to the Primary clinic profile so no existing data is lost
+      if (primaryId) {
+        await db.execute(sql`UPDATE patients SET clinic_profile_id = ${primaryId} WHERE clinic_profile_id IS NULL`);
+        await db.execute(sql`UPDATE visits SET clinic_profile_id = ${primaryId} WHERE clinic_profile_id IS NULL`);
+        await db.execute(sql`UPDATE invoices SET clinic_profile_id = ${primaryId} WHERE clinic_profile_id IS NULL`);
+        await db.execute(sql`UPDATE appointments SET clinic_profile_id = ${primaryId} WHERE clinic_profile_id IS NULL`);
       }
     })().catch((error) => {
       practoTablesPromise = null;
@@ -510,4 +532,50 @@ export async function createCommunication(input: {
     RETURNING *
   `);
   return mapComm(res.rows[0] as Record<string, unknown>);
+}
+
+export async function getPrimaryClinicProfileId(): Promise<number | null> {
+  await ensurePractoTables();
+  const res = await db.execute(
+    sql`SELECT id FROM clinic_profiles ORDER BY is_default DESC, id ASC LIMIT 1`,
+  );
+  return res.rows?.[0] ? Number((res.rows[0] as { id: number }).id) : null;
+}
+
+export async function getProfileScopedIds(profileId: number): Promise<{
+  patientIds: Set<number>;
+  visitIds: Set<number>;
+  invoiceIds: Set<number>;
+  appointmentIds: Set<number>;
+}> {
+  await ensurePractoTables();
+  const [pRes, vRes, iRes, aRes] = await Promise.all([
+    db.execute(sql`SELECT id FROM patients WHERE clinic_profile_id = ${profileId}`),
+    db.execute(sql`SELECT id FROM visits WHERE clinic_profile_id = ${profileId}`),
+    db.execute(sql`SELECT id FROM invoices WHERE clinic_profile_id = ${profileId}`),
+    db.execute(sql`SELECT id FROM appointments WHERE clinic_profile_id = ${profileId}`),
+  ]);
+  return {
+    patientIds: new Set((pRes.rows ?? []).map((r) => Number((r as { id: number }).id))),
+    visitIds: new Set((vRes.rows ?? []).map((r) => Number((r as { id: number }).id))),
+    invoiceIds: new Set((iRes.rows ?? []).map((r) => Number((r as { id: number }).id))),
+    appointmentIds: new Set((aRes.rows ?? []).map((r) => Number((r as { id: number }).id))),
+  };
+}
+
+export async function tagRecordProfile(
+  table: 'patients' | 'visits' | 'invoices' | 'appointments',
+  id: number,
+  profileId: number,
+): Promise<void> {
+  await ensurePractoTables();
+  if (table === 'patients') {
+    await db.execute(sql`UPDATE patients SET clinic_profile_id = ${profileId} WHERE id = ${id}`);
+  } else if (table === 'visits') {
+    await db.execute(sql`UPDATE visits SET clinic_profile_id = ${profileId} WHERE id = ${id}`);
+  } else if (table === 'invoices') {
+    await db.execute(sql`UPDATE invoices SET clinic_profile_id = ${profileId} WHERE id = ${id}`);
+  } else if (table === 'appointments') {
+    await db.execute(sql`UPDATE appointments SET clinic_profile_id = ${profileId} WHERE id = ${id}`);
+  }
 }

@@ -63,6 +63,11 @@ import {
 } from './services/pdfGenerator.ts';
 import { registerPractoRoutes } from './services/practoRoutes.ts';
 import {
+  getPrimaryClinicProfileId,
+  getProfileScopedIds,
+  tagRecordProfile,
+} from './db/practoQueries.ts';
+import {
   resolveWhatsAppConfig,
   sendBillAndPrescriptionOnWhatsApp,
 } from './services/whatsapp.ts';
@@ -393,6 +398,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     }
   });
 
+  const resolveRequestProfileId = async (req: Request): Promise<number | null> => {
+    const raw = req.headers['x-clinic-profile-id'];
+    const parsed = Number(Array.isArray(raw) ? raw[0] : raw);
+    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+    return getPrimaryClinicProfileId();
+  };
+
   // Authenticated Clinic Workspace Bootstrap
   app.get(
     '/api/clinic/workspace',
@@ -401,6 +413,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       try {
         await ensureClinicSeeded();
         const today = getTodayYmd();
+        const activeProfileId = await resolveRequestProfileId(req);
         const doctorDept =
           req.staff?.role === 'doctor' &&
           (req.staff.department === 'skin' || req.staff.department === 'dental')
@@ -415,6 +428,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           invoiceList,
           appointmentList,
           alertList,
+          scopedIds,
         ] = await Promise.all([
           listPublicStaffProfiles(),
           listClinicalTemplates(),
@@ -423,7 +437,21 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           listInvoices(),
           listAppointments(),
           listClinicAlerts(),
+          activeProfileId ? getProfileScopedIds(activeProfileId) : Promise.resolve(null),
         ]);
+
+        const byProfileVisits = scopedIds
+          ? todayVisits.filter((v) => scopedIds.visitIds.has(v.id))
+          : todayVisits;
+        const byProfilePatients = scopedIds
+          ? patientList.filter((p) => scopedIds.patientIds.has(p.id))
+          : patientList;
+        const byProfileInvoices = scopedIds
+          ? invoiceList.filter((i) => scopedIds.invoiceIds.has(i.id))
+          : invoiceList;
+        const byProfileAppointments = scopedIds
+          ? appointmentList.filter((a) => scopedIds.appointmentIds.has(a.id))
+          : appointmentList;
 
         res.json({
           clinic: {
@@ -437,15 +465,15 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             ? templateList.filter((t) => t.department === doctorDept)
             : templateList,
           visits: doctorDept
-            ? todayVisits.filter((v) => v.department === doctorDept)
-            : todayVisits,
-          patients: patientList,
+            ? byProfileVisits.filter((v) => v.department === doctorDept)
+            : byProfileVisits,
+          patients: byProfilePatients,
           invoices: doctorDept
-            ? invoiceList.filter((i) => i.department === doctorDept)
-            : invoiceList,
+            ? byProfileInvoices.filter((i) => i.department === doctorDept)
+            : byProfileInvoices,
           appointments: doctorDept
-            ? appointmentList.filter((a) => a.department === doctorDept)
-            : appointmentList,
+            ? byProfileAppointments.filter((a) => a.department === doctorDept)
+            : byProfileAppointments,
           alerts: alertList,
         });
       } catch (error) {
@@ -531,8 +559,15 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         (req.staff.department === 'skin' || req.staff.department === 'dental')
           ? req.staff.department
           : queryDept;
-      const rows = await listPatients(search, enforcedDept);
-      res.json({ patients: rows });
+      const activeProfileId = await resolveRequestProfileId(req);
+      const [rows, scopedIds] = await Promise.all([
+        listPatients(search, enforcedDept),
+        activeProfileId ? getProfileScopedIds(activeProfileId) : Promise.resolve(null),
+      ]);
+      const filteredRows = scopedIds
+        ? rows.filter((p) => scopedIds.patientIds.has(p.id))
+        : rows;
+      res.json({ patients: filteredRows });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to fetch patients';
       res.status(500).json({ error: message });
@@ -596,6 +631,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         bloodGroup: body.bloodGroup,
         medicalHistory: body.medicalHistory,
       });
+      const activeProfileId = await resolveRequestProfileId(req);
+      if (activeProfileId && !reusedExisting) {
+        await tagRecordProfile('patients', patient.id, activeProfileId);
+      }
       broadcastEvent(reusedExisting ? 'patient:updated' : 'patient:created', patient);
       await logAudit(
         req.staff,
@@ -710,6 +749,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
 
+        const activeProfileId = await resolveRequestProfileId(req);
+        if (activeProfileId) {
+          await tagRecordProfile('visits', visit.id, activeProfileId);
+        }
         broadcastEvent('visit:created', visit);
         await logAudit(
           req.staff,
@@ -877,6 +920,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         let createdOrUpdatedInvoice = null;
         if (body.sendToBilling || targetStatus === 'billing_pending') {
           createdOrUpdatedInvoice = await upsertInvoiceForVisit(visitId);
+          const activeProfileId = await resolveRequestProfileId(req);
+          if (activeProfileId && createdOrUpdatedInvoice) {
+            await tagRecordProfile('invoices', createdOrUpdatedInvoice.id, activeProfileId);
+          }
           if (createdOrUpdatedInvoice) {
             broadcastEvent('invoice:updated', createdOrUpdatedInvoice);
           }
@@ -991,6 +1038,11 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         if (!visit) {
           res.status(500).json({ error: 'Failed to check in appointment' });
           return;
+        }
+        const activeProfileId = await resolveRequestProfileId(req);
+        if (activeProfileId) {
+          await tagRecordProfile('visits', visit.id, activeProfileId);
+          await tagRecordProfile('appointments', updatedAppt.id, activeProfileId);
         }
         broadcastEvent('appointment:updated', updatedAppt);
         broadcastEvent('visit:created', visit);
@@ -1949,6 +2001,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         phone,
         city: (body.city ?? '').trim() || 'Khamgaon',
       });
+      const activeProfileId = await resolveRequestProfileId(req);
+      if (activeProfileId && !reusedExisting) {
+        await tagRecordProfile('patients', patient.id, activeProfileId);
+      }
       broadcastEvent(reusedExisting ? 'patient:updated' : 'patient:created', patient);
 
       const created = await createAppointment({

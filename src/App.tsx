@@ -82,14 +82,17 @@ import {
 const STORAGE_TOKEN_KEY = 'clinic_staff_token';
 const STORAGE_STAFF_KEY = 'clinic_active_staff';
 
-function getWorkspaceCacheKey(staffCode?: string | null): string {
-  return `clinic_workspace_cache_v3_${staffCode || 'anon'}`;
+function getWorkspaceCacheKey(staffCode?: string | null, profileId?: number | null): string {
+  return `clinic_workspace_cache_v4_${staffCode || 'anon'}_p${profileId ?? 'default'}`;
 }
 
-function readCachedWorkspace(staffCode?: string | null): ClinicBootstrapPayload | null {
+function readCachedWorkspace(
+  staffCode?: string | null,
+  profileId?: number | null,
+): ClinicBootstrapPayload | null {
   if (!staffCode) return null;
   try {
-    const raw = window.localStorage.getItem(getWorkspaceCacheKey(staffCode));
+    const raw = window.localStorage.getItem(getWorkspaceCacheKey(staffCode, profileId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ClinicBootstrapPayload;
     return parsed?.clinic ? parsed : null;
@@ -98,10 +101,14 @@ function readCachedWorkspace(staffCode?: string | null): ClinicBootstrapPayload 
   }
 }
 
-function writeCachedWorkspace(staffCode: string | undefined, data: ClinicBootstrapPayload): void {
+function writeCachedWorkspace(
+  staffCode: string | undefined,
+  profileId: number | null,
+  data: ClinicBootstrapPayload,
+): void {
   if (!staffCode) return;
   try {
-    window.localStorage.setItem(getWorkspaceCacheKey(staffCode), JSON.stringify(data));
+    window.localStorage.setItem(getWorkspaceCacheKey(staffCode, profileId), JSON.stringify(data));
   } catch {
     // Ignore storage quota errors
   }
@@ -159,6 +166,8 @@ export default function App() {
       return null;
     }
   });
+  const activeProfileIdRef = useRef<number | null>(activeProfileId);
+  activeProfileIdRef.current = activeProfileId;
   const [showProfilesModal, setShowProfilesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
   const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('dashboard');
@@ -242,11 +251,22 @@ export default function App() {
   }, [clinicProfiles, activeProfileId]);
 
   const handleSelectClinicProfile = useCallback((profile: ClinicProfileRecord) => {
+    activeProfileIdRef.current = profile.id;
     setActiveProfileId(profile.id);
     try {
       window.localStorage.setItem('clinic_active_profile_id', String(profile.id));
     } catch {
       // Ignore storage errors
+    }
+    const cached = readCachedWorkspace(activeStaffRef.current?.code, profile.id);
+    if (cached) {
+      setClinicData(cached);
+    } else {
+      setClinicData((prev) =>
+        prev
+          ? { ...prev, patients: [], visits: [], invoices: [], appointments: [] }
+          : prev,
+      );
     }
   }, []);
 
@@ -255,6 +275,9 @@ export default function App() {
       const headers = new Headers(init.headers);
       if (staffToken) {
         headers.set('Authorization', `Bearer ${staffToken}`);
+      }
+      if (activeProfileIdRef.current) {
+        headers.set('X-Clinic-Profile-Id', String(activeProfileIdRef.current));
       }
       if (init.body && !headers.has('Content-Type')) {
         headers.set('Content-Type', 'application/json');
@@ -377,8 +400,12 @@ export default function App() {
       try {
         const controller = new AbortController();
         const timer = window.setTimeout(() => controller.abort(), 12000);
+        const reqHeaders: Record<string, string> = { Authorization: `Bearer ${tok}` };
+        if (activeProfileIdRef.current) {
+          reqHeaders['X-Clinic-Profile-Id'] = String(activeProfileIdRef.current);
+        }
         const res = await fetch('/api/clinic/workspace', {
-          headers: { Authorization: `Bearer ${tok}` },
+          headers: reqHeaders,
           signal: controller.signal,
         });
         window.clearTimeout(timer);
@@ -436,7 +463,7 @@ export default function App() {
           );
         }
         setClinicData(data);
-        writeCachedWorkspace(activeStaffRef.current?.code, data);
+        writeCachedWorkspace(activeStaffRef.current?.code, activeProfileIdRef.current, data);
       } catch {
         // Keep displaying cached data on poor/offline connection
       } finally {
@@ -447,6 +474,12 @@ export default function App() {
     },
     [staffToken, persistSession, navigateToPath, maybeChimeForAlert],
   );
+
+  // Reload workspace strictly scoped whenever the active Clinic Profile changes
+  useEffect(() => {
+    if (!staffToken || !activeProfileId) return;
+    void loadWorkspace(undefined, false);
+  }, [activeProfileId, staffToken, loadWorkspace]);
 
   // Hydrate workspace automatically when returning with a saved shift in sessionStorage
   useEffect(() => {
@@ -1672,12 +1705,18 @@ export default function App() {
           onSaved={(profiles, selectId) => {
             setClinicProfiles(profiles);
             if (selectId) {
+              activeProfileIdRef.current = selectId;
               setActiveProfileId(selectId);
               try {
                 window.localStorage.setItem('clinic_active_profile_id', String(selectId));
               } catch {
                 // Ignore storage errors
               }
+              setClinicData((prev) =>
+                prev
+                  ? { ...prev, patients: [], visits: [], invoices: [], appointments: [] }
+                  : prev,
+              );
             }
           }}
           staffFetch={staffFetch}
