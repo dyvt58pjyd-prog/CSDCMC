@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Download, Loader2, MessageCircle, Printer, X } from 'lucide-react';
 import type { ClinicProfileRecord, InvoiceRecord, StaffProfile, VisitRecord } from '../types/clinic.ts';
 import { formatInr, formatToken } from '../utils/clinicLogic.ts';
+import { getDoctorDisplayInfo } from '../utils/doctorDirectory.ts';
 import {
   buildPrescriptionWhatsAppMessage,
   buildReceiptWhatsAppMessage,
@@ -93,6 +94,7 @@ export function PrintSheetModal({
   };
 
   const doctor = staffList.find((s) => s.code === visit.doctorCode);
+  const doctorInfo = getDoctorDisplayInfo(visit.doctorCode, doctor);
   const toothEntries = Object.entries(visit.clinicalFindings?.toothChart ?? {}).filter(
     ([, cond]) => cond && cond !== 'Healthy',
   );
@@ -197,10 +199,10 @@ export function PrintSheetModal({
               )}
             </div>
             <div className="text-left sm:text-right">
-              <div className="text-sm font-extrabold text-slate-900">{doctor?.name ?? visit.doctorCode}</div>
-              <div className="text-xs font-medium text-slate-600">{doctor?.credentials}</div>
-              <div className="text-[11px] text-slate-500">
-                {visit.department === 'dental' ? 'Dental Specialist' : 'Skin & Cosmetology Specialist'}
+              <div className="text-sm font-extrabold text-slate-900">{doctorInfo.name}</div>
+              <div className="text-xs font-semibold text-[#28328c]">{doctorInfo.credentials}</div>
+              <div className="text-[11px] text-slate-600">
+                {doctorInfo.marathiSpecialty || doctorInfo.specialty}
               </div>
               <div className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#e8f6fd] border border-[#199fd9]/30 px-2.5 py-0.5 text-[11px] font-bold font-mono-tabular text-[#0c5d82]">
                 {visit.department === 'skin' ? 'Skin OPD' : 'Dental OPD'} · {formatToken(visit.department, visit.tokenNumber)}
@@ -466,10 +468,13 @@ export function PrintSheetModal({
             </div>
             <div className="text-right">
               <div className="h-8" />
-              <div className="font-bold text-[#28328c] border-t border-slate-400 pt-1 min-w-[140px]">
-                {doctor?.name ?? 'Authorized Signatory'}
+              <div className="font-bold text-[#28328c] border-t border-slate-400 pt-1 min-w-[160px]">
+                {doctorInfo.name}
               </div>
-              <div className="text-[10px] text-slate-400">Authorized Signatory</div>
+              <div className="text-[10px] text-slate-500">{doctorInfo.credentials}</div>
+              <div className="text-[10px] text-slate-400">
+                {doctorInfo.marathiSpecialty || doctorInfo.specialty}
+              </div>
             </div>
           </div>
         </div>

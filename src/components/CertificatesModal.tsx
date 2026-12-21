@@ -12,6 +12,7 @@ import type {
   StaffProfile,
 } from '../types/clinic.ts';
 import { getTodayYmd } from '../utils/clinicLogic.ts';
+import { getDoctorDisplayInfo } from '../utils/doctorDirectory.ts';
 import { openWhatsAppShare } from '../utils/whatsappShare.ts';
 
 type CertType = 'sick_leave' | 'fitness' | 'referral';
@@ -85,6 +86,10 @@ export function CertificatesModal({
   const doctor = useMemo(
     () => staffList.find((s) => s.code === doctorCode) ?? activeStaff,
     [staffList, doctorCode, activeStaff],
+  );
+  const doctorInfo = useMemo(
+    () => getDoctorDisplayInfo(doctor.code, doctor),
+    [doctor],
   );
 
   const filteredPatients = useMemo(() => {
@@ -337,8 +342,9 @@ export function CertificatesModal({
         </div>
       </div>
       <div class="doctor-info">
-        <div class="doctor-name">${escHtml(doctor.name)}</div>
-        <div class="doc-cred">${escHtml(doctor.credentials)}</div>
+        <div class="doctor-name">${escHtml(doctorInfo.name)}</div>
+        <div class="doctor-cred">${escHtml(doctorInfo.credentials)}</div>
+        <div class="doctor-cred">${escHtml(doctorInfo.marathiSpecialty || doctorInfo.specialty)}</div>
         ${regNo.trim() ? `<div class="doctor-cred">Reg. No: ${escHtml(regNo.trim())}</div>` : ''}
         <div class="doctor-cred">${escHtml(clinicCity)}</div>
       </div>
@@ -397,8 +403,9 @@ export function CertificatesModal({
     <div class="sign-section">
       <div class="sign-block">
         <div class="sign-space"></div>
-        <div class="sign-name">${escHtml(doctor.name)}</div>
-        <div class="sign-cred">${escHtml(doctor.credentials)}</div>
+        <div class="sign-name">${escHtml(doctorInfo.name)}</div>
+        <div class="sign-cred">${escHtml(doctorInfo.credentials)}</div>
+        <div class="sign-cred">${escHtml(doctorInfo.marathiSpecialty || doctorInfo.specialty)}</div>
         ${regNo.trim() ? `<div class="sign-cred">Reg. No: ${escHtml(regNo.trim())}</div>` : ''}
       </div>
     </div>
@@ -714,8 +721,9 @@ export function CertificatesModal({
                 <div className="text-[11px] text-slate-500 mt-0.5">{clinicAddress}</div>
               </div>
               <div className="text-left sm:text-right text-[11px] text-slate-500">
-                <div className="font-bold text-slate-900">{doctor.name}</div>
-                <div>{doctor.credentials}</div>
+                <div className="font-bold text-slate-900">{doctorInfo.name}</div>
+                <div className="font-medium text-[#28328c]">{doctorInfo.credentials}</div>
+                <div className="text-[10px]">{doctorInfo.marathiSpecialty || doctorInfo.specialty}</div>
               </div>
             </div>
 

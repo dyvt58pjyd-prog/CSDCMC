@@ -33,7 +33,7 @@ async function runSeedOnce(): Promise<void> {
         {
           code: 'dr_shrutika',
           name: 'Dr. Shrutika Tulaskar (Chaudhari)',
-          credentials: 'MDS',
+          credentials: 'B.D.S., M.D.S. (Nashik) · बालदंत रोग व मुखरोग तज्ञ',
           department: 'dental',
           role: 'doctor',
           pinHash: hashPin('2222'),
@@ -43,7 +43,7 @@ async function runSeedOnce(): Promise<void> {
         {
           code: 'dr_priyanka',
           name: 'Dr. Priyanka Chaudhari (Anokar)',
-          credentials: 'BDS',
+          credentials: 'B.D.S. (Nashik) · दंतशल्य चिकित्सक व मुखरोग तज्ञ',
           department: 'dental',
           role: 'doctor',
           pinHash: hashPin('3333'),
