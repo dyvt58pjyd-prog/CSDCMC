@@ -34,6 +34,25 @@ const PatientAttachmentsPanel = lazy(() =>
     default: m.PatientAttachmentsPanel,
   })),
 );
+const BeforeAfterPhotosPanel = lazy(() =>
+  import('./BeforeAfterPhotosPanel.tsx').then((m) => ({
+    default: m.BeforeAfterPhotosPanel,
+  })),
+);
+
+function directoryStaffFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  try {
+    const token = window.sessionStorage.getItem('clinic_staff_token') ?? '';
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+  } catch {
+    // Ignore storage access errors
+  }
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  return fetch(input, { ...init, headers });
+}
 
 interface PatientFullRecord {
   visits: Omit<VisitRecord, 'patient'>[];
@@ -641,7 +660,7 @@ export function PatientDirectoryTab({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Reports & Files
+                  Photos, Before/After &amp; Files
                 </button>
               </div>
 
@@ -667,10 +686,22 @@ export function PatientDirectoryTab({
               ) : recordTab === 'attachments' ? (
                 <Suspense
                   fallback={
-                    <p className="text-slate-500 py-6 text-center">Loading attachments...</p>
+                    <p className="text-slate-500 py-6 text-center">Loading clinical photos &amp; attachments...</p>
                   }
                 >
-                  <PatientAttachmentsPanel patientId={selectedPatient.id} />
+                  <div className="space-y-5">
+                    <div className="rounded-xl border border-[#e2e6ec] bg-slate-50/70 p-4">
+                      <BeforeAfterPhotosPanel
+                        patientId={selectedPatient.id}
+                        department={
+                          lockedDepartment ??
+                          (scopedTimeline.visits[0]?.department === 'dental' ? 'dental' : 'skin')
+                        }
+                        staffFetch={directoryStaffFetch}
+                      />
+                    </div>
+                    <PatientAttachmentsPanel patientId={selectedPatient.id} />
+                  </div>
                 </Suspense>
               ) : recordTab === 'history' ? (
                 scopedTimeline.visits.length === 0 ? (
