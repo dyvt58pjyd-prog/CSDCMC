@@ -2,134 +2,366 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#28328c">
 <title>Book Appointment — Chaudhari Skin &amp; Dental Care Clinic</title>
 <style>
+  :root {
+    --navy: #28328c;
+    --navy-dark: #1d256b;
+    --sky: #199fd9;
+    --sky-soft: #e8f6fd;
+    --bg: #f0f2f5;
+    --border: #e2e6ec;
+    --text: #0f172a;
+    --muted: #64748b;
+    --green: #059669;
+  }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     padding: 0;
-    background-color: #f1f5f9;
-    color: #0f172a;
-    font-family: Arial, Helvetica, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
     -webkit-text-size-adjust: 100%;
   }
-  .wrap { max-width: 520px; margin: 0 auto; padding: 16px 14px 40px 14px; }
-  .header { text-align: center; padding: 8px 0 14px 0; }
-  .eyebrow { color: #0f766e; font-size: 12px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; }
-  h1 { margin: 4px 0; font-size: 22px; }
-  .loc { color: #64748b; font-size: 13px; margin: 0; }
-  .card {
-    background-color: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 18px;
-    padding: 16px;
+  .hero {
+    background: linear-gradient(135deg, var(--navy) 0%, #2f3ea8 55%, var(--sky) 100%);
+    color: #fff;
+    padding: 28px 16px 56px 16px;
+    text-align: center;
   }
+  .hero-inner { max-width: 560px; margin: 0 auto; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.25);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .dot {
+    width: 7px; height: 7px; border-radius: 999px; background: #6ee7b7;
+  }
+  h1 {
+    margin: 12px 0 4px 0;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .loc { margin: 0; font-size: 13px; color: rgba(255,255,255,0.86); }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.12);
+    color: #fff;
+  }
+
+  .wrap {
+    max-width: 560px;
+    margin: -34px auto 0 auto;
+    padding: 0 12px 48px 12px;
+  }
+  .card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    box-shadow: 0 10px 30px -16px rgba(40,50,140,0.25);
+    margin-bottom: 14px;
+  }
+  .step-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .step-num {
+    width: 24px; height: 24px;
+    border-radius: 999px;
+    background: var(--navy);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .step-title {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--navy);
+    margin: 0;
+  }
+
+  .dept-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .dept-btn {
+    border: 2px solid var(--border);
+    background: #fff;
+    border-radius: 12px;
+    padding: 12px 10px;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    font-family: inherit;
+  }
+  .dept-btn strong { display: block; font-size: 14px; color: var(--text); }
+  .dept-btn span { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .dept-btn.active {
+    border-color: var(--sky);
+    background: var(--sky-soft);
+  }
+  .dept-btn.active strong { color: var(--navy); }
+
   .row { margin-bottom: 12px; }
-  label { display: block; font-size: 13px; font-weight: bold; color: #334155; margin-bottom: 5px; }
+  .row:last-child { margin-bottom: 0; }
+  label {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: #334155;
+    margin-bottom: 5px;
+  }
   input, select, textarea {
     width: 100%;
     min-height: 46px;
     padding: 10px 12px;
     font-size: 16px;
     font-family: inherit;
-    color: #0f172a;
-    background-color: #ffffff;
+    color: var(--text);
+    background: #fff;
     border: 1px solid #cbd5e1;
-    border-radius: 12px;
+    border-radius: 10px;
     outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
-  input:focus, select:focus, textarea:focus { border-color: #0f766e; box-shadow: 0 0 0 2px #99f6e4; }
-  .grid2 { display: block; }
-  .grid2 .row { width: 48.5%; float: left; margin-right: 3%; }
-  .grid2 .row.last { margin-right: 0; }
-  .clear { clear: both; }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--sky);
+    box-shadow: 0 0 0 3px rgba(25,159,217,0.18);
+  }
+  .grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  @media (max-width: 440px) {
+    .grid2 { grid-template-columns: 1fr; }
+  }
+
+  .slots-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  @media (max-width: 380px) {
+    .slots-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  .slot-btn {
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #334155;
+    border-radius: 9px;
+    padding: 10px 6px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.12s ease;
+    font-family: inherit;
+  }
+  .slot-btn:hover { border-color: var(--sky); background: var(--sky-soft); }
+  .slot-btn.active {
+    background: var(--sky);
+    border-color: var(--sky);
+    color: #fff;
+    box-shadow: 0 4px 10px -4px rgba(25,159,217,0.65);
+  }
+
   button.submit {
     width: 100%;
     min-height: 52px;
-    margin-top: 6px;
-    padding: 12px;
-    font-size: 16px;
-    font-weight: bold;
-    color: #ffffff;
-    background-color: #0f766e;
+    padding: 14px;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    color: #fff;
+    background: linear-gradient(135deg, var(--sky) 0%, #1184b8 100%);
     border: none;
-    border-radius: 14px;
+    border-radius: 12px;
     cursor: pointer;
+    box-shadow: 0 8px 20px -8px rgba(25,159,217,0.7);
+    transition: transform 0.1s ease, opacity 0.15s;
   }
-  button.submit:disabled { background-color: #94a3b8; }
+  button.submit:active { transform: scale(0.985); }
+  button.submit:disabled { background: #94a3b8; box-shadow: none; cursor: not-allowed; }
+
   .error {
     display: none;
     margin-top: 12px;
     padding: 12px;
-    font-size: 14px;
-    font-weight: bold;
+    font-size: 13px;
+    font-weight: 700;
     color: #b91c1c;
-    background-color: #fef2f2;
+    background: #fef2f2;
     border: 1px solid #fecaca;
-    border-radius: 12px;
+    border-radius: 10px;
   }
+
   .success {
     display: none;
-    background-color: #ecfdf5;
-    border: 2px solid #10b981;
+    background: #fff;
+    border: 2px solid var(--green);
     border-radius: 18px;
-    padding: 18px;
+    padding: 24px 20px;
     text-align: center;
+    box-shadow: 0 12px 32px -18px rgba(5,150,105,0.4);
   }
-  .success h2 { margin: 0 0 6px 0; font-size: 20px; color: #065f46; }
+  .check-circle {
+    width: 56px; height: 56px;
+    margin: 0 auto 12px auto;
+    border-radius: 999px;
+    background: #d1fae5;
+    color: var(--green);
+    font-size: 28px;
+    font-weight: 900;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .success h2 { margin: 0 0 6px 0; font-size: 22px; color: #065f46; }
   .success .big {
-    font-family: "Courier New", Courier, monospace;
-    font-size: 22px;
-    font-weight: bold;
-    color: #0f172a;
+    display: inline-block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--navy);
+    background: var(--sky-soft);
+    border: 1px solid #bae6fd;
+    padding: 8px 16px;
+    border-radius: 10px;
     margin: 10px 0;
   }
-  .success p { font-size: 14px; color: #334155; margin: 6px 0; line-height: 1.45; }
+  .success p { font-size: 14px; color: #334155; margin: 8px 0; line-height: 1.5; }
   .btn-link {
     display: inline-block;
     margin-top: 14px;
-    padding: 12px 18px;
-    font-size: 15px;
-    font-weight: bold;
-    color: #ffffff;
-    background-color: #0f172a;
-    border-radius: 12px;
+    padding: 12px 22px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #fff;
+    background: var(--navy);
+    border-radius: 10px;
     text-decoration: none;
   }
-  .tip { margin-top: 12px; font-size: 12px; color: #64748b; text-align: center; line-height: 1.5; }
-  @media (max-width: 420px) {
-    .grid2 .row { width: 100%; float: none; margin-right: 0; }
+  .tip {
+    margin-top: 14px;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1.55;
   }
 </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="header">
-      <div class="eyebrow">Online Appointment Booking</div>
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="pill"><span class="dot"></span> Online Booking</div>
       <h1 id="clinicName">Chaudhari Skin &amp; Dental Care Clinic</h1>
       <p class="loc" id="clinicLoc">Khamgaon, Maharashtra</p>
+      <div class="badges">
+        <span class="badge">✓ Verified Specialists</span>
+        <span class="badge">✓ Instant Confirmation</span>
+        <span class="badge">✓ Pay at Clinic</span>
+      </div>
     </div>
+  </header>
 
-    <div class="card" id="formCard">
-      <form id="bookForm">
+  <main class="wrap">
+    <form id="bookForm">
+      <!-- Step 1: Specialty & Doctor -->
+      <section class="card">
+        <div class="step-head">
+          <span class="step-num">1</span>
+          <h2 class="step-title">Select Department &amp; Doctor</h2>
+        </div>
+        <div class="dept-grid">
+          <button type="button" class="dept-btn active" id="deptSkinBtn" data-dept="skin">
+            <strong>Skin &amp; Hair</strong>
+            <span>Dermatology &amp; Cosmetology</span>
+          </button>
+          <button type="button" class="dept-btn" id="deptDentalBtn" data-dept="dental">
+            <strong>Dental Care</strong>
+            <span>Teeth, RCT, Implants &amp; Smile</span>
+          </button>
+        </div>
+        <input type="hidden" id="department" value="skin">
         <div class="row">
-          <label for="fullName">Patient Full Name</label>
+          <label for="doctor">Preferred Doctor</label>
+          <select id="doctor" required>
+            <option value="">Loading doctors...</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- Step 2: Date & Time Slot -->
+      <section class="card">
+        <div class="step-head">
+          <span class="step-num">2</span>
+          <h2 class="step-title">Choose Date &amp; Time Slot</h2>
+        </div>
+        <div class="row">
+          <label for="appointmentDate">Appointment Date</label>
+          <input id="appointmentDate" type="date" required>
+        </div>
+        <div class="row">
+          <label>Select Time Slot</label>
+          <div class="slots-grid" id="slotsGrid"></div>
+          <input type="hidden" id="timeSlot" required>
+        </div>
+      </section>
+
+      <!-- Step 3: Patient Details -->
+      <section class="card">
+        <div class="step-head">
+          <span class="step-num">3</span>
+          <h2 class="step-title">Patient Details</h2>
+        </div>
+        <div class="row">
+          <label for="fullName">Patient Full Name *</label>
           <input id="fullName" type="text" required maxlength="100" placeholder="e.g. Rohan Patil" autocomplete="name">
         </div>
-
         <div class="grid2">
           <div class="row">
-            <label for="phone">Mobile Number</label>
+            <label for="phone">WhatsApp / Mobile Number *</label>
             <input id="phone" type="tel" required inputmode="numeric" maxlength="10" placeholder="10-digit mobile">
           </div>
-          <div class="row last">
-            <label for="age">Age</label>
+          <div class="row">
+            <label for="age">Age *</label>
             <input id="age" type="number" required min="0" max="120" placeholder="e.g. 32">
           </div>
-          <div class="clear"></div>
         </div>
-
         <div class="grid2">
           <div class="row">
             <label for="gender">Gender</label>
@@ -139,70 +371,44 @@
               <option value="Other">Other</option>
             </select>
           </div>
-          <div class="row last">
+          <div class="row">
             <label for="city">City / Village</label>
             <input id="city" type="text" maxlength="60" placeholder="e.g. Khamgaon" value="Khamgaon">
           </div>
-          <div class="clear"></div>
         </div>
-
         <div class="row">
-          <label for="department">Clinic Section</label>
-          <select id="department">
-            <option value="skin">Skin Section</option>
-            <option value="dental">Dental Section</option>
-          </select>
+          <label for="reason">Health Concern / Reason (Optional)</label>
+          <textarea id="reason" rows="2" maxlength="160" placeholder="e.g. Acne consultation, tooth pain, routine check-up"></textarea>
         </div>
 
-        <div class="row">
-          <label for="doctor">Select Doctor</label>
-          <select id="doctor" required>
-            <option value="">Loading doctors...</option>
-          </select>
-        </div>
-
-        <div class="grid2">
-          <div class="row">
-            <label for="appointmentDate">Appointment Date</label>
-            <input id="appointmentDate" type="date" required>
-          </div>
-          <div class="row last">
-            <label for="timeSlot">Time Slot</label>
-            <select id="timeSlot" required></select>
-          </div>
-          <div class="clear"></div>
-        </div>
-
-        <div class="row">
-          <label for="reason">Reason / Health Problem (optional)</label>
-          <textarea id="reason" rows="2" maxlength="160" placeholder="e.g. Skin allergy since 3 days"></textarea>
-        </div>
-
-        <button type="submit" class="submit" id="submitBtn">Book Appointment</button>
+        <button type="submit" class="submit" id="submitBtn">Confirm Appointment</button>
         <div class="error" id="errorBox"></div>
-      </form>
-    </div>
+      </section>
+    </form>
 
     <div class="success" id="successBox">
-      <h2>Appointment Booked!</h2>
+      <div class="check-circle">✓</div>
+      <h2>Appointment Confirmed!</h2>
       <div class="big" id="successToken"></div>
       <p id="successDetails"></p>
-      <p>Please arrive 10 minutes before the time slot and show this booking at the reception desk.</p>
+      <p>Please arrive <strong>10 minutes early</strong> and mention your Booking ID at the reception desk.</p>
       <a href="/book" class="btn-link">Book Another Appointment</a>
     </div>
 
-    <p class="tip">Your booking will appear at the clinic reception automatically.<br>For urgent problems, please visit the clinic directly.</p>
-  </div>
+    <p class="tip">Your appointment is synced directly with the clinic reception desk.<br>For emergencies, please visit the clinic directly.</p>
+  </main>
 
 <script>
 (function () {
   var form = document.getElementById('bookForm');
-  var formCard = document.getElementById('formCard');
   var successBox = document.getElementById('successBox');
   var errorBox = document.getElementById('errorBox');
   var deptEl = document.getElementById('department');
+  var skinBtn = document.getElementById('deptSkinBtn');
+  var dentalBtn = document.getElementById('deptDentalBtn');
   var doctorEl = document.getElementById('doctor');
   var slotEl = document.getElementById('timeSlot');
+  var slotsGrid = document.getElementById('slotsGrid');
   var dateEl = document.getElementById('appointmentDate');
   var submitBtn = document.getElementById('submitBtn');
   var options = null;
@@ -222,8 +428,24 @@
     errorBox.textContent = '';
   }
 
+  function setDept(dept) {
+    deptEl.value = dept;
+    if (dept === 'dental') {
+      dentalBtn.classList.add('active');
+      skinBtn.classList.remove('active');
+    } else {
+      skinBtn.classList.add('active');
+      dentalBtn.classList.remove('active');
+    }
+    hideError();
+    renderDoctors();
+  }
+
+  skinBtn.onclick = function () { setDept('skin'); };
+  dentalBtn.onclick = function () { setDept('dental'); };
+
   function renderDoctors() {
-    if (!options) { return; }
+    if (!options) return;
     var dept = deptEl.value;
     var docs = (options.doctors || []).filter(function (d) { return d.department === dept; });
     var html = '';
@@ -239,21 +461,34 @@
   }
 
   function renderSlots() {
-    if (!options) { return; }
-    var html = '';
+    if (!options) return;
     var slots = options.timeSlots || [];
+    slotsGrid.innerHTML = '';
     for (var i = 0; i < slots.length; i++) {
-      html += '<option value="' + esc(slots[i]) + '">' + esc(slots[i]) + '</option>';
+      (function (slotText, idx) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'slot-btn' + (idx === 0 ? ' active' : '');
+        b.textContent = slotText;
+        if (idx === 0) { slotEl.value = slotText; }
+        b.onclick = function () {
+          var all = slotsGrid.querySelectorAll('.slot-btn');
+          for (var j = 0; j < all.length; j++) { all[j].classList.remove('active'); }
+          b.classList.add('active');
+          slotEl.value = slotText;
+          hideError();
+        };
+        slotsGrid.appendChild(b);
+      })(slots[i], i);
     }
-    slotEl.innerHTML = html;
   }
 
   function loadOptions() {
     var xhr = new XMLHttpRequest();
-    xhr.open('GET', '/api/public/booking-options?_=' + (new Date().getTime()), true);
+    xhr.open('GET', '/api/public/booking-options?_=' + Date.now(), true);
     xhr.timeout = 12000;
     xhr.onreadystatechange = function () {
-      if (xhr.readyState !== 4) { return; }
+      if (xhr.readyState !== 4) return;
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           options = JSON.parse(xhr.responseText);
@@ -268,13 +503,8 @@
             if (!dateEl.value) { dateEl.value = options.today; }
           }
           renderSlots();
-          renderDoctors();
-          // Optional pre-select from URL: ?dept=dental&doctor=dr_shrutika
           var m = window.location.search.match(/[?&]dept=(skin|dental)/);
-          if (m) {
-            deptEl.value = m[1];
-            renderDoctors();
-          }
+          setDept(m ? m[1] : 'skin');
           var dm = window.location.search.match(/[?&]doctor=([a-zA-Z0-9_]+)/);
           if (dm) {
             for (var k = 0; k < doctorEl.options.length; k++) {
@@ -284,7 +514,7 @@
           return;
         } catch (e) {}
       }
-      showError('Unable to load clinic booking details. Please check your internet and refresh.');
+      showError('Unable to load clinic booking details. Please refresh the page.');
     };
     xhr.onerror = function () {
       showError('Unable to connect to the clinic. Please check your internet and refresh.');
@@ -292,10 +522,8 @@
     xhr.send();
   }
 
-  deptEl.onchange = function () { hideError(); renderDoctors(); };
-
   form.onsubmit = function (e) {
-    if (e && e.preventDefault) { e.preventDefault(); }
+    if (e && e.preventDefault) e.preventDefault();
     hideError();
     var phone = document.getElementById('phone').value.replace(/\D/g, '');
     if (phone.length < 10) {
@@ -306,8 +534,8 @@
       showError('Please select a doctor.');
       return;
     }
-    if (!dateEl.value) {
-      showError('Please select an appointment date.');
+    if (!dateEl.value || !slotEl.value) {
+      showError('Please select an appointment date and time slot.');
       return;
     }
     var digits = phone.slice(-10);
@@ -327,16 +555,16 @@
     };
 
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Booking...';
+    submitBtn.textContent = 'Confirming...';
 
     var xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/public/appointments', true);
     xhr.timeout = 15000;
     xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.onreadystatechange = function () {
-      if (xhr.readyState !== 4) { return; }
+      if (xhr.readyState !== 4) return;
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Book Appointment';
+      submitBtn.textContent = 'Confirm Appointment';
       var data = null;
       try { data = JSON.parse(xhr.responseText); } catch (err) { data = null; }
       if (xhr.status >= 200 && xhr.status < 300 && data && data.appointment) {
@@ -345,28 +573,27 @@
         for (var i = 0; i < doctorEl.options.length; i++) {
           if (doctorEl.options[i].value === appt.doctorCode) { docName = doctorEl.options[i].text; break; }
         }
-        document.getElementById('successToken').textContent =
-          appt.appointmentDate + ' · ' + appt.timeSlot;
+        document.getElementById('successToken').textContent = appt.appointmentDate + ' · ' + appt.timeSlot;
         document.getElementById('successDetails').innerHTML =
           '<strong>' + esc(data.patient ? data.patient.fullName : payload.fullName) + '</strong>' +
           ' · ' + esc(docName || appt.doctorCode) +
-          '<br>' + (appt.department === 'dental' ? 'Dental Section' : 'Skin Section') +
+          '<br>' + (appt.department === 'dental' ? 'Dental Care Section' : 'Skin & Hair Section') +
           '<br>Booking ID: <strong id="bookingId">#' + esc(appt.id) + '</strong>';
-        formCard.style.display = 'none';
+        form.style.display = 'none';
         successBox.style.display = 'block';
         window.scrollTo(0, 0);
         return;
       }
-      showError(data && data.error ? data.error : 'Booking failed. Please try again or call the clinic.');
+      showError(data && data.error ? data.error : 'Booking failed. Please try again.');
     };
     xhr.onerror = function () {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Book Appointment';
+      submitBtn.textContent = 'Confirm Appointment';
       showError('Network error. Please check your internet and try again.');
     };
     xhr.ontimeout = function () {
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Book Appointment';
+      submitBtn.textContent = 'Confirm Appointment';
       showError('Request timed out. Please try again.');
     };
     xhr.send(JSON.stringify(payload));
