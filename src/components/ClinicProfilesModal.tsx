@@ -124,7 +124,7 @@ export function ClinicProfilesModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-5 backdrop-blur-[2px]">
-      <div className="w-full max-w-2xl rounded-xl bg-white shadow-2xl border border-[#e2e6ec] overflow-hidden max-h-[90vh] flex flex-col">
+      <div className="w-full max-w-2xl rounded-xl bg-white shadow-2xl border border-[#e2e6ec] overflow-hidden max-h-[92dvh] flex flex-col">
         {/* Practo-style Indigo header */}
         <div className="flex items-center justify-between px-5 py-4 bg-[#28328c] text-white">
           <div className="flex items-center gap-3">

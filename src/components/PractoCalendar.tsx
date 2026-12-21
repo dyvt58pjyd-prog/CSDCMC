@@ -461,7 +461,7 @@ export function PractoCalendar({
                     setSelectedDate(ymd);
                     setView('day');
                   }}
-                  className={`min-h-[88px] p-2 text-left hover:bg-[#f0f9ff] transition-colors flex flex-col justify-between ${
+                  className={`min-h-[60px] sm:min-h-[88px] p-1 sm:p-2 text-left hover:bg-[#f0f9ff] transition-colors flex flex-col justify-between ${
                     inMonth ? 'bg-white' : 'bg-slate-50/70 text-slate-400'
                   }`}
                 >

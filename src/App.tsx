@@ -1024,33 +1024,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Mobile Practo Module Tabs */}
-      <div className="md:hidden bg-white border-b border-[#e2e6ec] px-2 py-1.5 flex items-center gap-1 overflow-x-auto">
-        {[
-          { id: 'dashboard' as const, label: 'Home', icon: Home },
-          { id: 'workspace' as const, label: 'OPD Desk', icon: LayoutDashboard },
-          { id: 'calendar' as const, label: 'Calendar', icon: CalendarIcon },
-          { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
-          { id: 'communications' as const, label: 'Messages', icon: MessageSquareText },
-        ].map((item) => {
-          const Icon = item.icon;
-          const active = practoView === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setPractoView(item.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${
-                active ? 'bg-[#e8f6fd] text-[#0c5d82]' : 'text-slate-600'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
-
       <div className="flex flex-1 min-h-0">
         {/* Desktop Practo Ray Left Rail */}
         <aside className="hidden md:flex w-[76px] shrink-0 flex-col items-center gap-1.5 bg-white border-r border-[#e2e6ec] py-3 sticky top-14 h-[calc(100dvh-3.5rem)]">
@@ -1104,7 +1077,7 @@ export default function App() {
           </a>
         </aside>
 
-        <main className="flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3 sm:px-5 py-4 space-y-4">
+        <main className="flex-1 min-w-0 max-w-[1440px] w-full mx-auto px-3 sm:px-5 pt-4 pb-24 md:pb-6 space-y-4">
         {/* Live Intercom Alert Banner */}
         {activeAlertsForBanner.length > 0 && (
           <div className="space-y-2 animate-panel-enter" role="region" aria-label="Live clinic intercom alerts">
@@ -1473,6 +1446,44 @@ export default function App() {
         </Suspense>
       </main>
       </div>
+
+      {/* Fixed Mobile Bottom Navigation Bar (Native App Feel) */}
+      <nav
+        aria-label="Primary mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-[#e2e6ec] mobile-bottom-nav"
+      >
+        <div className="grid grid-cols-5">
+          {[
+            { id: 'dashboard' as const, label: 'Home', icon: Home },
+            { id: 'workspace' as const, label: 'Desk', icon: LayoutDashboard },
+            { id: 'calendar' as const, label: 'Calendar', icon: CalendarIcon },
+            { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
+            { id: 'communications' as const, label: 'Comms', icon: MessageSquareText },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = practoView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setPractoView(item.id);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-bold transition-colors ${
+                  active ? 'text-[#199fd9]' : 'text-slate-500'
+                }`}
+              >
+                {active && (
+                  <span className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-[#199fd9]" />
+                )}
+                <Icon className="w-5 h-5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {doctorDeskTab && activeStaff.role === 'doctor' && (
         <DoctorSelfDeskPanel
