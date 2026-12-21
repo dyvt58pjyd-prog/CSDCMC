@@ -249,8 +249,8 @@ export function ReceptionWorkspace({
 
   const handleCreatePatient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !phone.trim()) {
-      setPatientError('Full name and mobile number are required.');
+    if (!fullName.trim()) {
+      setPatientError('Full name is required.');
       return;
     }
     setSavingPatient(true);
@@ -934,10 +934,9 @@ export function ReceptionWorkspace({
                 <input
                   id="np-phone"
                   type="tel"
-                  required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="10-digit mobile"
+                  placeholder="10-digit mobile (optional)"
                   className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
                 />
               </div>

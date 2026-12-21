@@ -615,16 +615,16 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         bloodGroup?: string;
         medicalHistory?: string;
       };
-      if (!body.fullName?.trim() || !body.phone?.trim() || !Number.isFinite(Number(body.age))) {
-        res.status(400).json({ error: 'Patient name, age, and phone number are required.' });
+      if (!body.fullName?.trim()) {
+        res.status(400).json({ error: 'Patient name is required.' });
         return;
       }
 
       const { patient, reusedExisting } = await createPatient({
         fullName: body.fullName,
-        age: Number(body.age),
+        age: Number.isFinite(Number(body.age)) ? Number(body.age) : 0,
         gender: body.gender || 'Female',
-        phone: body.phone,
+        phone: (body.phone ?? '').trim(),
         address: body.address,
         city: body.city,
         allergies: body.allergies,

@@ -130,8 +130,8 @@ export function DoctorSelfDeskPanel({
 
   const handleRegisterAndCheckIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !phone.trim()) {
-      setRegisterMsg({ kind: 'err', text: 'Patient name and mobile number are required.' });
+    if (!fullName.trim()) {
+      setRegisterMsg({ kind: 'err', text: 'Patient name is required.' });
       return;
     }
     setRegisterBusy(true);
@@ -362,12 +362,11 @@ export function DoctorSelfDeskPanel({
                     />
                   </label>
                   <label className="block">
-                    <span className="text-[11px] font-semibold text-slate-600">Mobile Number *</span>
+                    <span className="text-[11px] font-semibold text-slate-600">Mobile Number (Optional)</span>
                     <input
-                      required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="10-digit WhatsApp number"
+                      placeholder="10-digit WhatsApp number (optional)"
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-tabular focus:border-[#199fd9] focus:outline-none"
                     />
                   </label>
