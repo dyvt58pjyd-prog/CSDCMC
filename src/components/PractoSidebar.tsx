@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BarChart3,
   Building2,
   Calendar as CalendarIcon,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -69,6 +70,10 @@ export function PractoSidebar({
   onOpenDoctorDesk,
   onLockSwitch,
 }: PractoSidebarProps) {
+  const [showMore, setShowMore] = useState(
+    activeView === 'dashboard' || activeView === 'communications',
+  );
+
   useEffect(() => {
     if (!mobileOpen) return;
     const prevOverflow = document.body.style.overflow;
@@ -89,15 +94,6 @@ export function PractoSidebar({
   };
 
   const renderNavContent = (isCompact: boolean, isMobile: boolean) => {
-    const SectionLabel = ({ text }: { text: string }) =>
-      isCompact ? (
-        <div className="my-2 mx-3 h-px bg-[#e2e6ec]" />
-      ) : (
-        <div className="px-3 pt-4 pb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-          {text}
-        </div>
-      );
-
     const NavBtn = ({
       icon: Icon,
       label,
@@ -214,23 +210,32 @@ export function PractoSidebar({
         </div>
 
         {/* Scrollable Navigation Groups */}
-        <nav className="flex-1 overflow-y-auto px-2 pb-4">
-          <SectionLabel text="Clinical" />
+        <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
+          {onOpenDoctorDesk && (
+            <div className="pb-2">
+              <button
+                type="button"
+                onClick={() => selectAndClose(() => onOpenDoctorDesk('register'))}
+                title={isCompact ? 'New Patient' : undefined}
+                className={`w-full min-h-[42px] flex items-center justify-center gap-2 rounded-xl bg-[#199fd9] hover:bg-[#1289be] text-white text-xs font-extrabold transition-colors cursor-pointer ${
+                  isCompact ? 'px-0' : 'px-3'
+                }`}
+              >
+                <UserPlus className="w-4 h-4 shrink-0" />
+                {!isCompact && <span>New Patient</span>}
+              </button>
+            </div>
+          )}
+
           <div className="space-y-0.5">
-            <NavBtn
-              icon={Home}
-              label="Home Dashboard"
-              active={activeView === 'dashboard'}
-              onClick={() => onSelectView('dashboard')}
-            />
             <NavBtn
               icon={LayoutDashboard}
               label={
                 activeStaff.role === 'doctor'
-                  ? 'OPD Queue & EMR'
+                  ? 'Patients Today'
                   : activeStaff.role === 'receptionist'
                     ? 'Reception Desk'
-                    : 'Admin Overview'
+                    : 'Overview'
               }
               active={activeView === 'workspace'}
               badge={liveQueueCount}
@@ -239,7 +244,7 @@ export function PractoSidebar({
             />
             <NavBtn
               icon={CalendarIcon}
-              label="Calendar & Slots"
+              label="Appointments"
               active={activeView === 'calendar'}
               badge={todayApptCount}
               badgeTone="sky"
@@ -247,71 +252,110 @@ export function PractoSidebar({
             />
             <NavBtn
               icon={Users}
-              label="Patients & Records"
+              label="All Patients"
               active={activeView === 'patients'}
               badge={patientCount}
               badgeTone="indigo"
               onClick={() => onSelectView('patients')}
             />
-          </div>
-
-          {onOpenDoctorDesk && (
-            <>
-              <SectionLabel text="Self-Desk (Reception)" />
-              <div className="space-y-0.5">
-                <NavBtn
-                  icon={UserPlus}
-                  label="Register Patient"
-                  onClick={() => onOpenDoctorDesk('register')}
-                />
-                <NavBtn
-                  icon={IndianRupee}
-                  label="Collect Bill"
-                  badge={unpaidCount}
-                  badgeTone="amber"
-                  onClick={() => onOpenDoctorDesk('billing')}
-                />
-              </div>
-            </>
-          )}
-
-          <SectionLabel text="Finance & Comms" />
-          <div className="space-y-0.5">
             <NavBtn
               icon={BarChart3}
-              label="Reports & Expenses"
+              label="Summary"
               active={activeView === 'reports'}
               onClick={() => onSelectView('reports')}
             />
-            <NavBtn
-              icon={MessageSquareText}
-              label="Messages & Follow-Ups"
-              active={activeView === 'communications'}
-              onClick={() => onSelectView('communications')}
-            />
           </div>
 
-          <SectionLabel text="Clinic & Tools" />
-          <div className="space-y-0.5">
-            <NavBtn
-              icon={activeProfile?.profileType === 'visiting' ? Plane : Building2}
-              label={
-                activeProfile?.profileType === 'visiting'
-                  ? `Profiles (${activeProfile.city})`
-                  : 'Clinic Profiles'
-              }
-              onClick={onOpenProfiles}
-            />
-            {onOpenCertificates && (
+          {onOpenDoctorDesk && unpaidCount > 0 && (
+            <div className="pt-2">
               <NavBtn
-                icon={FileBadge2}
-                label="Certificates & Letters"
-                onClick={onOpenCertificates}
+                icon={IndianRupee}
+                label="Pending Bills"
+                badge={unpaidCount}
+                badgeTone="amber"
+                onClick={() => onOpenDoctorDesk('billing')}
               />
-            )}
-            <ExtLink icon={Monitor} label="Waiting TV Display" href="/display" />
-            <ExtLink icon={CalendarIcon} label="Online Booking Page" href="/book" />
-          </div>
+            </div>
+          )}
+
+          {isCompact ? (
+            <>
+              <div className="my-2 mx-3 h-px bg-[#e2e6ec]" />
+              <div className="space-y-0.5">
+                <NavBtn
+                  icon={Home}
+                  label="Dashboard"
+                  active={activeView === 'dashboard'}
+                  onClick={() => onSelectView('dashboard')}
+                />
+                <NavBtn
+                  icon={MessageSquareText}
+                  label="Messages"
+                  active={activeView === 'communications'}
+                  onClick={() => onSelectView('communications')}
+                />
+                <NavBtn
+                  icon={activeProfile?.profileType === 'visiting' ? Plane : Building2}
+                  label="Clinic Profiles"
+                  onClick={onOpenProfiles}
+                />
+                {onOpenCertificates && (
+                  <NavBtn
+                    icon={FileBadge2}
+                    label="Certificates"
+                    onClick={onOpenCertificates}
+                  />
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="pt-3 mt-2 border-t border-[#e2e6ec]">
+              <button
+                type="button"
+                onClick={() => setShowMore((prev) => !prev)}
+                className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-bold text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <span>More Tools</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${showMore ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {showMore && (
+                <div className="space-y-0.5 mt-0.5">
+                  <NavBtn
+                    icon={Home}
+                    label="Overview Dashboard"
+                    active={activeView === 'dashboard'}
+                    onClick={() => onSelectView('dashboard')}
+                  />
+                  <NavBtn
+                    icon={MessageSquareText}
+                    label="Messages & Follow-Ups"
+                    active={activeView === 'communications'}
+                    onClick={() => onSelectView('communications')}
+                  />
+                  <NavBtn
+                    icon={activeProfile?.profileType === 'visiting' ? Plane : Building2}
+                    label={
+                      activeProfile?.profileType === 'visiting'
+                        ? `Profiles (${activeProfile.city})`
+                        : 'Clinic Profiles'
+                    }
+                    onClick={onOpenProfiles}
+                  />
+                  {onOpenCertificates && (
+                    <NavBtn
+                      icon={FileBadge2}
+                      label="Certificates & Letters"
+                      onClick={onOpenCertificates}
+                    />
+                  )}
+                  <ExtLink icon={Monitor} label="Waiting TV Display" href="/display" />
+                  <ExtLink icon={CalendarIcon} label="Online Booking Page" href="/book" />
+                </div>
+              )}
+            </div>
+          )}
         </nav>
 
         {/* Bottom Staff & Sync Footer */}

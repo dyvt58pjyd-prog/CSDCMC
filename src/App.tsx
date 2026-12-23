@@ -6,15 +6,13 @@ import {
   Building2,
   Calendar as CalendarIcon,
   Check,
-  Home,
   IndianRupee,
   LayoutDashboard,
   Lock,
   Menu,
-  MessageSquareText,
-  Monitor,
   Plane,
   UserPlus,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -180,7 +178,7 @@ export default function App() {
   const [showProfilesModal, setShowProfilesModal] = useState(false);
   const [showCertificatesModal, setShowCertificatesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
-  const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('dashboard');
+  const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('workspace');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('clinic_sidebar_collapsed') === '1';
@@ -377,7 +375,7 @@ export default function App() {
       ) {
         setPractoView(pv);
       } else {
-        setPractoView('dashboard');
+        setPractoView('workspace');
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -1087,8 +1085,6 @@ export default function App() {
                 {activeClinicProfile?.name || 'Chaudhari Skin & Dental Care'}
               </div>
               <div className="text-[10px] text-white/75 flex items-center gap-1.5 leading-tight">
-                <span>Practo Ray ERP</span>
-                <span>·</span>
                 <span className={syncHealthy ? 'text-emerald-300 font-semibold' : 'text-amber-300'}>
                   {syncLabel}
                 </span>
@@ -1124,26 +1120,26 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setDoctorDeskTab('register')}
-                  className="tap-chip min-h-[36px] px-2.5 sm:px-3 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  title="Register & check in a patient (Reception mode)"
+                  className="tap-chip min-h-[36px] px-2.5 sm:px-3 rounded-lg bg-[#199fd9] hover:bg-[#1289be] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  title="Register & check in a new patient"
                 >
-                  <UserPlus className="w-3.5 h-3.5 text-[#5ccbf7]" />
-                  <span className="hidden lg:inline">Register</span>
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">New Patient</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setDoctorDeskTab('billing')}
-                  className="tap-chip min-h-[36px] px-2.5 sm:px-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  title="Collect pending bills (Reception mode)"
-                >
-                  <IndianRupee className="w-3.5 h-3.5" />
-                  <span className="hidden lg:inline">Collect Bill</span>
-                  {clinicData.invoices.filter((i) => i.status !== 'paid').length > 0 && (
+                {clinicData.invoices.filter((i) => i.status !== 'paid').length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDoctorDeskTab('billing')}
+                    className="tap-chip min-h-[36px] px-2.5 sm:px-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    title="Collect pending bills"
+                  >
+                    <IndianRupee className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">Pending</span>
                     <span className="rounded-full bg-white text-emerald-700 px-1.5 py-0.2 text-[10px] font-extrabold">
                       {clinicData.invoices.filter((i) => i.status !== 'paid').length}
                     </span>
-                  )}
-                </button>
+                  </button>
+                )}
               </>
             )}
             <button
@@ -1425,6 +1421,56 @@ export default function App() {
               });
               return data.visit;
             }}
+            onCompleteAndCollectPayment={async (visitId, visitPayload, paymentPayload) => {
+              // Step 1: Save examination and create/update invoice
+              const visitRes = await staffFetch(`/api/visits/${visitId}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ ...visitPayload, status: 'billing_pending', sendToBilling: true }),
+              });
+              const visitData = (await visitRes.json()) as {
+                visit?: VisitRecord;
+                invoice?: InvoiceRecord | null;
+                error?: string;
+              };
+              if (!visitRes.ok || !visitData.visit) {
+                throw new Error(visitData.error || 'Failed to save examination');
+              }
+              if (!visitData.invoice) {
+                throw new Error('Could not generate bill for this visit');
+              }
+
+              // Step 2: Doctor directly collects payment and marks visit completed
+              const payRes = await staffFetch(`/api/invoices/${visitData.invoice.id}/pay`, {
+                method: 'POST',
+                body: JSON.stringify(paymentPayload),
+              });
+              const payData = (await payRes.json()) as {
+                invoice?: InvoiceRecord;
+                visit?: VisitRecord;
+                error?: string;
+              };
+              if (!payRes.ok || !payData.invoice) {
+                throw new Error(payData.error || 'Visit saved, but payment failed to record');
+              }
+
+              const finalVisit = payData.visit ?? { ...visitData.visit, status: 'completed' };
+              const finalInvoice = payData.invoice;
+
+              setClinicData((prev) => {
+                if (!prev) return prev;
+                const invExists = prev.invoices.some((i) => i.id === finalInvoice.id);
+                const nextInvoices = invExists
+                  ? prev.invoices.map((i) => (i.id === finalInvoice.id ? finalInvoice : i))
+                  : [finalInvoice, ...prev.invoices];
+                return {
+                  ...prev,
+                  visits: prev.visits.map((v) => (v.id === finalVisit.id ? finalVisit : v)),
+                  invoices: nextInvoices,
+                };
+              });
+
+              return { visit: finalVisit, invoice: finalInvoice };
+            }}
             onFetchPatientHistory={fetchPatientHistory}
             onUpdatePatient={updatePatientRecord}
             onReferPatient={async (visitId, payload) => {
@@ -1648,13 +1694,12 @@ export default function App() {
         aria-label="Primary mobile navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-[#e2e6ec] mobile-bottom-nav"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-4">
           {[
-            { id: 'dashboard' as const, label: 'Home', icon: Home },
-            { id: 'workspace' as const, label: 'Desk', icon: LayoutDashboard },
+            { id: 'workspace' as const, label: 'Today', icon: LayoutDashboard },
             { id: 'calendar' as const, label: 'Calendar', icon: CalendarIcon },
-            { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
-            { id: 'communications' as const, label: 'Comms', icon: MessageSquareText },
+            { id: 'patients' as const, label: 'Patients', icon: Users },
+            { id: 'reports' as const, label: 'Summary', icon: BarChart3 },
           ].map((item) => {
             const Icon = item.icon;
             const active = practoView === item.id;

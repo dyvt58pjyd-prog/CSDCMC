@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Copy,
   History,
+  IndianRupee,
   Plus,
   Printer,
   Receipt,
@@ -84,6 +85,26 @@ interface DoctorWorkspaceProps {
       sendToBilling?: boolean;
     },
   ) => Promise<VisitRecord>;
+  onCompleteAndCollectPayment?: (
+    visitId: number,
+    visitPayload: {
+      doctorCode?: string;
+      chiefComplaints?: string[];
+      clinicalFindings?: ClinicalFindingsPayload;
+      diagnosis?: string[];
+      procedures?: ProcedureItem[];
+      prescriptions?: PrescriptionItem[];
+      advice?: string;
+      followUpDays?: number | null;
+      consultationFee?: number;
+      notes?: string;
+    },
+    paymentPayload: {
+      discount: number;
+      paidAmount: number;
+      paymentMode: string;
+    },
+  ) => Promise<{ visit: VisitRecord; invoice: InvoiceRecord }>;
   onFetchPatientHistory: (patientId: number) => Promise<{
     visits: Omit<VisitRecord, 'patient'>[];
     invoices: InvoiceRecord[];
@@ -148,6 +169,7 @@ export function DoctorWorkspace({
   staffFetch,
   onNavigatePage,
   onSaveVisit,
+  onCompleteAndCollectPayment,
   onFetchPatientHistory,
   onUpdatePatient,
   onReferPatient,
@@ -248,6 +270,16 @@ export function DoctorWorkspace({
   const [toast, setToast] = useState('');
   const [copiedRx, setCopiedRx] = useState(false);
 
+  // Direct payment collection by doctor
+  const [paymentMode, setPaymentMode] = useState<'UPI' | 'Cash' | 'Card'>('UPI');
+  const [discountAmount, setDiscountAmount] = useState('');
+  const [paidAmountInput, setPaidAmountInput] = useState('');
+  const [showPayOptions, setShowPayOptions] = useState(false);
+  const [lastCollected, setLastCollected] = useState<{
+    visit: VisitRecord;
+    invoice: InvoiceRecord;
+  } | null>(null);
+
   // Doctor examine and reject actions
   const [rejectTarget, setRejectTarget] = useState<VisitRecord | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -300,6 +332,9 @@ export function DoctorWorkspace({
     setConsultationFee(selectedVisit.consultationFee ?? staff.defaultFee);
     setNotes(selectedVisit.notes ?? '');
     setActiveToothFromChart(null);
+    setDiscountAmount('');
+    setPaidAmountInput('');
+    setShowPayOptions(false);
 
     let cancelled = false;
     void onFetchPatientHistory(selectedVisit.patientId).then((rec) => {
@@ -559,6 +594,57 @@ export function DoctorWorkspace({
     }
   };
 
+  const discountNum = Math.max(0, Number(discountAmount) || 0);
+  const netPayable = calculateInvoiceTotals(consultationFee, procedures, discountNum).total;
+  const collectedAmountNum =
+    paidAmountInput.trim() === '' ? netPayable : Math.max(0, Number(paidAmountInput) || 0);
+
+  const handleCompleteAndCollect = async () => {
+    if (!selectedVisit || saving) return;
+    if (!onCompleteAndCollectPayment) {
+      await saveVisitDraft(true);
+      return;
+    }
+    setSaving(true);
+    setToast('');
+    setLastCollected(null);
+    try {
+      const result = await onCompleteAndCollectPayment(
+        selectedVisit.id,
+        {
+          doctorCode: staff.code,
+          chiefComplaints: complaints,
+          clinicalFindings: findings,
+          diagnosis,
+          procedures,
+          prescriptions,
+          advice,
+          followUpDays,
+          consultationFee,
+          notes,
+        },
+        {
+          discount: discountNum,
+          paidAmount: collectedAmountNum,
+          paymentMode,
+        },
+      );
+      setLastCollected(result);
+      setSelectedVisitId(null);
+      setDiscountAmount('');
+      setPaidAmountInput('');
+      setShowPayOptions(false);
+      setMobileOpdPane('queue');
+      setToast(
+        `Collected ${formatInr(collectedAmountNum)} (${paymentMode}) from ${result.visit.patient.fullName}. Visit completed!`,
+      );
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Unable to save and collect payment.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const liveTotal = calculateInvoiceTotals(consultationFee, procedures, 0).total;
 
   return (
@@ -610,17 +696,71 @@ export function DoctorWorkspace({
       </div>
 
       {toast && (
-        <div className="px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-800 flex items-center justify-between gap-2">
+        <div className="px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-medium text-emerald-900 flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" aria-hidden="true" />
             {toast}
           </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {lastCollected && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onOpenPrintReceipt(lastCollected.visit, lastCollected.invoice)}
+                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                  Print Receipt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenPrintRx(lastCollected.visit)}
+                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                  Print Rx
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setToast('');
+                setLastCollected(null);
+              }}
+              className="text-emerald-700 hover:text-emerald-900 font-semibold cursor-pointer px-1"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {mainTab === 'opd' && (
+        <div className="lg:hidden grid grid-cols-2 gap-1 p-1 bg-white border border-slate-200 rounded-xl text-xs">
           <button
             type="button"
-            onClick={() => setToast('')}
-            className="text-emerald-700 hover:text-emerald-900 font-semibold cursor-pointer"
+            onClick={() => goToPage('queue')}
+            className={`min-h-[38px] rounded-lg font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+              mobileOpdPane === 'queue'
+                ? 'bg-[#28328c] text-white'
+                : 'text-slate-600 hover:bg-slate-50'
+            }`}
           >
-            Dismiss
+            <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
+            Queue ({visibleQueue.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => goToPage('consult')}
+            className={`min-h-[38px] rounded-lg font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+              mobileOpdPane === 'consult'
+                ? 'bg-[#28328c] text-white'
+                : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <Stethoscope className="w-3.5 h-3.5" aria-hidden="true" />
+            {selectedVisit ? selectedVisit.patient.fullName.split(' ')[0] : 'Examine'}
           </button>
         </div>
       )}
@@ -1260,69 +1400,154 @@ export function DoctorWorkspace({
                     </div>
                   </div>
 
-                  {/* Sticky Action Bar */}
-                  <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-xs">
-                      <span className="text-slate-500">Billable Total: </span>
-                      <span className="font-mono-tabular text-sm font-extrabold text-slate-900">
-                        {formatInr(liveTotal)}
-                      </span>
+                  {/* Direct Payment Collection Box */}
+                  <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                          <IndianRupee className="w-4 h-4" aria-hidden="true" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-extrabold text-emerald-950">
+                            Collect Payment Directly
+                          </div>
+                          <div className="text-[11px] text-emerald-800/80">
+                            Bill total: <strong className="font-mono-tabular">{formatInr(netPayable)}</strong>
+                            {discountNum > 0 ? ` (after ${formatInr(discountNum)} discount)` : ''}
+                            {collectedAmountNum < netPayable ? ` · Partial (${formatInr(netPayable - collectedAmountNum)} due)` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowPayOptions((v) => !v)}
+                        className="text-[11px] font-bold text-emerald-800 hover:underline cursor-pointer"
+                      >
+                        {showPayOptions ? 'Hide options' : 'Discount / Partial?'}
+                      </button>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyRx()}
-                        className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        {copiedRx ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                        )}
-                        {copiedRx ? 'Copied' : 'Copy Rx'}
-                      </button>
+                      <span className="text-[11px] font-semibold text-emerald-900 mr-1">Mode:</span>
+                      {(['UPI', 'Cash', 'Card'] as const).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setPaymentMode(mode)}
+                          className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                            paymentMode === mode
+                              ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                              : 'bg-white text-slate-700 border-emerald-200 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenPrintRx({
-                            ...selectedVisit,
-                            chiefComplaints: complaints,
-                            clinicalFindings: findings,
-                            diagnosis,
-                            procedures,
-                            prescriptions,
-                            advice,
-                            consultationFee,
-                          })
-                        }
-                        className="min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                        Print Rx
-                      </button>
+                    {showPayOptions && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
+                        <div>
+                          <label htmlFor="doc-discount" className="block font-semibold text-emerald-900 mb-1">
+                            Discount (INR)
+                          </label>
+                          <input
+                            id="doc-discount"
+                            type="number"
+                            min={0}
+                            max={liveTotal}
+                            value={discountAmount}
+                            onChange={(e) => setDiscountAmount(e.target.value)}
+                            placeholder="0"
+                            className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-emerald-200 rounded-xl font-mono-tabular"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="doc-paid-now" className="block font-semibold text-emerald-900 mb-1">
+                            Amount Received Now (INR)
+                          </label>
+                          <input
+                            id="doc-paid-now"
+                            type="number"
+                            min={0}
+                            value={paidAmountInput}
+                            onChange={(e) => setPaidAmountInput(e.target.value)}
+                            placeholder={String(netPayable)}
+                            className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-emerald-200 rounded-xl font-mono-tabular"
+                          />
+                        </div>
+                      </div>
+                    )}
 
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void saveVisitDraft(false)}
-                        className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-900 cursor-pointer"
-                      >
-                        Save Draft
-                      </button>
+                    {/* Action Buttons */}
+                    <div className="pt-2 border-t border-emerald-200/80 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyRx()}
+                          className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {copiedRx ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                          {copiedRx ? 'Copied' : 'Copy Rx'}
+                        </button>
 
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenPrintRx({
+                              ...selectedVisit,
+                              chiefComplaints: complaints,
+                              clinicalFindings: findings,
+                              diagnosis,
+                              procedures,
+                              prescriptions,
+                              advice,
+                              consultationFee,
+                            })
+                          }
+                          className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                          Print Rx
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void saveVisitDraft(false)}
+                          className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 cursor-pointer"
+                        >
+                          Save Draft
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleCompleteAndCollect()}
+                          className="tap-chip min-h-[44px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                        >
+                          <IndianRupee className="w-4 h-4" aria-hidden="true" />
+                          {saving
+                            ? 'Saving...'
+                            : `Finish & Collect ${formatInr(collectedAmountNum)}`}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end">
                       <button
                         type="button"
                         disabled={saving}
                         onClick={() => void saveVisitDraft(true)}
-                        className={`tap-chip min-h-[42px] px-4 py-2 rounded-xl text-white text-xs font-semibold cursor-pointer ${
-                          isDental
-                            ? 'bg-indigo-700 hover:bg-indigo-800'
-                            : 'bg-teal-700 hover:bg-teal-800'
-                        }`}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 underline cursor-pointer"
                       >
-                        {saving ? 'Saving...' : 'Complete & Send to Billing'}
+                        Or send bill to reception desk instead
                       </button>
                     </div>
                   </div>
@@ -1360,42 +1585,6 @@ export function DoctorWorkspace({
           onCancelAppointment={onCancelAppointment}
         />
       )}
-
-      {/* Mobile Bottom Navigation */}
-      <nav
-        aria-label="Doctor mobile navigation"
-        className="mobile-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-1.5 grid grid-cols-4 gap-1"
-      >
-        {(
-          [
-            { id: 'queue', label: 'Queue', icon: ClipboardList },
-            { id: 'consult', label: 'Consult', icon: Stethoscope },
-            { id: 'patients', label: 'Records', icon: Users },
-            { id: 'schedule', label: 'Schedule', icon: Calendar },
-          ] as const
-        ).map((item) => {
-          const Icon = item.icon;
-          const active =
-            (item.id === 'queue' && mainTab === 'opd' && mobileOpdPane === 'queue') ||
-            (item.id === 'consult' && mainTab === 'opd' && mobileOpdPane === 'consult') ||
-            (item.id === 'patients' && mainTab === 'patients') ||
-            (item.id === 'schedule' && mainTab === 'schedule');
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => goToPage(item.id)}
-              aria-current={active ? "page" : undefined}
-              className={`tap-chip min-h-[48px] px-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] leading-tight font-semibold cursor-pointer ${
-                active ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <Icon className="w-4 h-4" aria-hidden="true" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
 
       {/* Patient History & Receipts Quick Modal */}
       {showHistoryModal && selectedVisit && (
