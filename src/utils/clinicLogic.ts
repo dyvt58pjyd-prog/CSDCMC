@@ -343,4 +343,67 @@ export function findDuplicatePatientMatches<
   };
 }
 
+export interface FollowUpEligibility {
+  status: 'on_time' | 'late' | 'none';
+  previousVisitDate: string | null;
+  dueDate: string | null;
+  daysLate: number;
+}
+
+function parseYmdUtcMs(ymd: string): number {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return Date.UTC(y, (m || 1) - 1, d || 1);
+}
+
+/**
+ * Checks whether a returning patient arrived on or before their last scheduled
+ * follow-up date. On-time patients qualify for the follow-up fee; patients who
+ * missed their scheduled follow-up date are charged the normal registration fee.
+ */
+export function evaluateFollowUpEligibility<
+  TVisit extends {
+    id: number;
+    visitDate: string;
+    followUpDate?: string | null;
+    followUpDays?: number | null;
+  },
+>(currentVisitId: number, currentVisitDate: string, historyVisits: TVisit[]): FollowUpEligibility {
+  const candidates = historyVisits
+    .filter((v) => v.id !== currentVisitId && v.visitDate <= currentVisitDate)
+    .map((v) => {
+      const due =
+        v.followUpDate && v.followUpDate.trim()
+          ? v.followUpDate.trim()
+          : v.followUpDays && v.followUpDays > 0
+            ? computeFollowUpDate(v.visitDate, v.followUpDays)
+            : '';
+      return { visitDate: v.visitDate, dueDate: due };
+    })
+    .filter((c) => Boolean(c.dueDate))
+    .sort((a, b) => b.visitDate.localeCompare(a.visitDate));
+
+  if (candidates.length === 0) {
+    return { status: 'none', previousVisitDate: null, dueDate: null, daysLate: 0 };
+  }
+
+  const latest = candidates[0];
+  const diffDays = Math.round(
+    (parseYmdUtcMs(currentVisitDate) - parseYmdUtcMs(latest.dueDate)) / 86_400_000,
+  );
+  if (diffDays <= 0) {
+    return {
+      status: 'on_time',
+      previousVisitDate: latest.visitDate,
+      dueDate: latest.dueDate,
+      daysLate: 0,
+    };
+  }
+  return {
+    status: 'late',
+    previousVisitDate: latest.visitDate,
+    dueDate: latest.dueDate,
+    daysLate: diffDays,
+  };
+}
+
 

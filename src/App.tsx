@@ -1391,6 +1391,40 @@ export default function App() {
             activeStaff={activeStaff}
             activeProfile={activeClinicProfile}
             staffFetch={staffFetch}
+            onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
+            onOpenPrintReceipt={(visit, invoice) =>
+              setPrintState({ mode: 'receipt', visit, invoice })
+            }
+            onUpdatePaymentMode={async (invoice, nextMode) => {
+              const res = await staffFetch(`/api/invoices/${invoice.id}/pay`, {
+                method: 'POST',
+                body: JSON.stringify({
+                  discount: invoice.discount,
+                  paidAmount: invoice.paidAmount,
+                  paymentMode: nextMode,
+                }),
+              });
+              const data = (await res.json()) as {
+                invoice?: InvoiceRecord;
+                visit?: VisitRecord;
+                error?: string;
+              };
+              if (!res.ok || !data.invoice) {
+                throw new Error(data.error || 'Failed to update payment mode');
+              }
+              setClinicData((prev) => {
+                if (!prev) return prev;
+                return {
+                  ...prev,
+                  invoices: prev.invoices.map((i) =>
+                    i.id === data.invoice!.id ? data.invoice! : i,
+                  ),
+                  visits: data.visit
+                    ? prev.visits.map((v) => (v.id === data.visit!.id ? data.visit! : v))
+                    : prev.visits,
+                };
+              });
+            }}
           />
         )}
 

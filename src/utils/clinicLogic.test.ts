@@ -5,6 +5,7 @@ import {
   calculateInvoiceTotals,
   canStaffManageVisit,
   computeFollowUpDate,
+  evaluateFollowUpEligibility,
   filterPatientsForDepartment,
   filterRecordsByDepartment,
   findDuplicatePatientMatches,
@@ -143,6 +144,30 @@ test('findDuplicatePatientMatches detects same patient returning across +91/spac
   const familyMember = findDuplicatePatientMatches(existing, '9765432109', 'Suresh Patil');
   assert.equal(familyMember.exactMatch, null);
   assert.equal(familyMember.phoneMatches.length, 1);
+});
+
+test('evaluateFollowUpEligibility distinguishes on-time vs late follow-up visits', () => {
+  const history = [
+    { id: 1, visitDate: '2026-11-01', followUpDays: 30, followUpDate: '2026-12-01' },
+  ];
+
+  // Arrived on time (before or on due date)
+  const onTime = evaluateFollowUpEligibility(2, '2026-11-28', history);
+  assert.equal(onTime.status, 'on_time');
+  assert.equal(onTime.dueDate, '2026-12-01');
+  assert.equal(onTime.daysLate, 0);
+
+  const onDueDate = evaluateFollowUpEligibility(3, '2026-12-01', history);
+  assert.equal(onDueDate.status, 'on_time');
+
+  // Missed follow-up (came late) -> normal registration fee
+  const late = evaluateFollowUpEligibility(4, '2026-12-10', history);
+  assert.equal(late.status, 'late');
+  assert.equal(late.daysLate, 9);
+
+  // No previous scheduled follow-up
+  const none = evaluateFollowUpEligibility(5, '2026-12-10', []);
+  assert.equal(none.status, 'none');
 });
 
 

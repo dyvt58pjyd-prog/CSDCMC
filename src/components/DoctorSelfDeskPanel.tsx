@@ -628,6 +628,7 @@ export function DoctorSelfDeskPanel({
                       {paymentMode === 'UPI' && amountToCollect > 0 && (
                         <UpiQrCard
                           amount={amountToCollect}
+                          doctorCode={selectedInvoice.doctorCode || doctor.code}
                           note={`${selectedInvoice.invoiceNumber} - ${selectedInvoice.patient.fullName}`}
                         />
                       )}

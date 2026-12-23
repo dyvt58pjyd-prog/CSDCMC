@@ -5,24 +5,37 @@ interface UpiQrCardProps {
   amount: number;
   note?: string;
   compact?: boolean;
+  doctorCode?: string;
 }
 
-export function UpiQrCard({ amount, note, compact = false }: UpiQrCardProps) {
-  const [upi, setUpi] = useState<{ upiId: string; payeeName: string } | null>(null);
+export function UpiQrCard({ amount, note, compact = false, doctorCode }: UpiQrCardProps) {
+  const [upi, setUpi] = useState<{
+    upiId: string;
+    payeeName: string;
+    isDoctorSpecific?: boolean;
+  } | null>(null);
   const [qr, setQr] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
     let alive = true;
+    setError('');
+    const qs = doctorCode ? `?doctorCode=${encodeURIComponent(doctorCode)}` : '';
     (async () => {
       try {
-        const res = await fetch('/api/public/upi');
-        const data = (await res.json()) as { upiId?: string; payeeName?: string; error?: string };
+        const res = await fetch(`/api/public/upi${qs}`);
+        const data = (await res.json()) as {
+          upiId?: string;
+          payeeName?: string;
+          isDoctorSpecific?: boolean;
+          error?: string;
+        };
         if (!res.ok) throw new Error(data.error || 'Unable to load UPI details');
         if (alive) {
           setUpi({
             upiId: data.upiId ?? '',
             payeeName: data.payeeName || 'Chaudhari Skin & Dental Care Clinic',
+            isDoctorSpecific: Boolean(data.isDoctorSpecific),
           });
         }
       } catch (err) {
@@ -32,7 +45,7 @@ export function UpiQrCard({ amount, note, compact = false }: UpiQrCardProps) {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [doctorCode]);
 
   useEffect(() => {
     let alive = true;

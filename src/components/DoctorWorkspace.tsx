@@ -9,6 +9,7 @@ import {
   History,
   IndianRupee,
   Printer,
+  QrCode,
   Receipt,
   Sparkles,
   Stethoscope,
@@ -36,6 +37,7 @@ import {
   applyRxBundle,
   calculateInvoiceTotals,
   computeFollowUpDate,
+  evaluateFollowUpEligibility,
   filterPatientsForDepartment,
   filterRecordsByDepartment,
   formatInr,
@@ -52,6 +54,7 @@ const DentalOdontogramPanel = lazy(() =>
 );
 import { PatientDirectoryTab } from './PatientDirectoryTab.tsx';
 import { EmrExtrasPanel } from './EmrExtrasPanel.tsx';
+import { UpiQrCard } from './UpiQrCard.tsx';
 import type { ClinicProfileRecord } from '../types/clinic.ts';
 
 interface DoctorWorkspaceProps {
@@ -234,11 +237,14 @@ export function DoctorWorkspace({
   const [customDiagnosis, setCustomDiagnosis] = useState('');
   const [newMed, setNewMed] = useState<PrescriptionItem>({
     medicine: '',
-    dosage: '1 Tab',
-    frequency: 'BD (After Meal)',
+    dosage: '',
+    frequency: '1-0-1',
     duration: '5 days',
     instructions: '',
   });
+  const [followUpFeeAmount, setFollowUpFeeAmount] = useState<number>(() =>
+    Math.round((staff.defaultFee || 300) / 2),
+  );
 
   // Previous visit odontogram carry-forward state
   const [patientHistoryVisits, setPatientHistoryVisits] = useState<Omit<VisitRecord, 'patient'>[]>([]);
@@ -272,6 +278,7 @@ export function DoctorWorkspace({
   const [discountAmount, setDiscountAmount] = useState('');
   const [paidAmountInput, setPaidAmountInput] = useState('');
   const [showPayOptions, setShowPayOptions] = useState(false);
+  const [showUpiQr, setShowUpiQr] = useState(false);
   const [lastCollected, setLastCollected] = useState<{
     visit: VisitRecord;
     invoice: InvoiceRecord;
@@ -332,6 +339,7 @@ export function DoctorWorkspace({
     setDiscountAmount('');
     setPaidAmountInput('');
     setShowPayOptions(false);
+    setShowUpiQr(false);
 
     let cancelled = false;
     void onFetchPatientHistory(selectedVisit.patientId).then((rec) => {
@@ -339,6 +347,18 @@ export function DoctorWorkspace({
       const scoped = filterRecordsByDepartment(rec.visits ?? [], rec.invoices ?? [], dept);
       setPatientHistoryVisits(scoped.visits);
       setPatientHistoryInvoices(scoped.invoices);
+      if (selectedVisit.status !== 'completed') {
+        const elig = evaluateFollowUpEligibility(
+          selectedVisit.id,
+          selectedVisit.visitDate,
+          scoped.visits,
+        );
+        if (elig.status === 'on_time') {
+          setConsultationFee(followUpFeeAmount);
+        } else if (elig.status === 'late') {
+          setConsultationFee(staff.defaultFee || 300);
+        }
+      }
     });
     return () => {
       cancelled = true;
@@ -357,6 +377,17 @@ export function DoctorWorkspace({
       ) ?? null
     );
   }, [patientHistoryVisits, selectedVisit, isDental]);
+
+  const followUpEligibility = useMemo(() => {
+    if (!selectedVisit) {
+      return { status: 'none' as const, previousVisitDate: null, dueDate: null, daysLate: 0 };
+    }
+    return evaluateFollowUpEligibility(
+      selectedVisit.id,
+      selectedVisit.visitDate,
+      patientHistoryVisits,
+    );
+  }, [selectedVisit, patientHistoryVisits]);
 
   // Most recent past visit that has a saved prescription (for one-click reuse).
   const lastPrescriptionVisit = useMemo(() => {
@@ -435,7 +466,16 @@ export function DoctorWorkspace({
 
   const handleAddCustomMed = () => {
     if (!newMed.medicine.trim()) return;
-    setPrescriptions((prev) => [...prev, { ...newMed, medicine: newMed.medicine.trim() }]);
+    setPrescriptions((prev) => [
+      ...prev,
+      {
+        medicine: newMed.medicine.trim(),
+        dosage: newMed.dosage.trim(),
+        frequency: newMed.frequency.trim() || '1-0-1',
+        duration: newMed.duration.trim(),
+        instructions: newMed.instructions.trim(),
+      },
+    ]);
     setNewMed((prev) => ({ ...prev, medicine: '', instructions: '' }));
   };
 
@@ -631,6 +671,7 @@ export function DoctorWorkspace({
       setDiscountAmount('');
       setPaidAmountInput('');
       setShowPayOptions(false);
+      setShowUpiQr(false);
       setMobileOpdPane('queue');
       setToast(
         `Collected ${formatInr(collectedAmountNum)} (${paymentMode}) from ${result.visit.patient.fullName}. Visit completed!`,
@@ -1310,12 +1351,17 @@ export function DoctorWorkspace({
                           key={`${rx.medicine}-${idx}`}
                           className="p-3 flex items-center justify-between gap-3 text-xs"
                         >
-                          <div>
-                            <div className="font-bold text-slate-900">{rx.medicine}</div>
-                            <div className="text-slate-500">
-                              {rx.dosage} · {rx.frequency} · {rx.duration}
-                              {rx.instructions ? ` — ${rx.instructions}` : ''}
-                            </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-slate-900">{rx.medicine}</span>
+                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 font-mono-tabular font-bold">
+                              {rx.frequency}
+                            </span>
+                            {rx.duration && (
+                              <span className="text-slate-500 font-medium">· {rx.duration}</span>
+                            )}
+                            {rx.instructions && (
+                              <span className="text-slate-500">— {rx.instructions}</span>
+                            )}
                           </div>
                           <button
                             type="button"
@@ -1323,7 +1369,7 @@ export function DoctorWorkspace({
                             onClick={() =>
                               setPrescriptions((prev) => prev.filter((_, i) => i !== idx))
                             }
-                            className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                            className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
@@ -1332,43 +1378,196 @@ export function DoctorWorkspace({
                     </div>
                   )}
 
-                  {/* Add Custom Medicine */}
-                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
-                    <input
-                      type="text"
-                      value={newMed.medicine}
-                      onChange={(e) => setNewMed((m) => ({ ...m, medicine: e.target.value }))}
-                      placeholder="Add medicine name..."
-                      aria-label="Medicine name"
-                      className="sm:col-span-2 min-h-[40px] px-3 py-1.5 border border-slate-200 rounded-xl"
-                    />
-                    <input
-                      type="text"
-                      value={newMed.frequency}
-                      onChange={(e) => setNewMed((m) => ({ ...m, frequency: e.target.value }))}
-                      placeholder="Frequency (BD/OD)"
-                      aria-label="Dosage frequency"
-                      className="min-h-[40px] px-3 py-1.5 border border-slate-200 rounded-xl"
-                    />
-                    <input
-                      type="text"
-                      value={newMed.duration}
-                      onChange={(e) => setNewMed((m) => ({ ...m, duration: e.target.value }))}
-                      placeholder="Duration"
-                      aria-label="Duration"
-                      className="min-h-[40px] px-3 py-1.5 border border-slate-200 rounded-xl"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddCustomMed}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 font-semibold text-slate-800 cursor-pointer"
-                    >
-                      + Add Rx
-                    </button>
+                  {/* Super Simple Add Medicine: Name + 1-0-1 Schedule */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5 text-xs">
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newMed.medicine}
+                        onChange={(e) => setNewMed((m) => ({ ...m, medicine: e.target.value }))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCustomMed();
+                          }
+                        }}
+                        placeholder="Type medicine name (e.g. Tab Cetirizine 10mg)..."
+                        aria-label="Medicine name"
+                        className="flex-1 min-h-[42px] px-3 py-2 bg-white border border-slate-300 rounded-xl font-medium"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomMed}
+                        className="min-h-[42px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer shrink-0"
+                      >
+                        + Add
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-600 mr-1">
+                        Morn-Aft-Night:
+                      </span>
+                      {['1-0-0', '0-1-0', '0-0-1', '1-0-1', '1-1-1', '1-1-0', '0-1-1', 'SOS'].map(
+                        (pattern) => (
+                          <button
+                            key={pattern}
+                            type="button"
+                            onClick={() => setNewMed((m) => ({ ...m, frequency: pattern }))}
+                            className={`min-h-[32px] px-2.5 rounded-lg font-mono-tabular font-bold border cursor-pointer ${
+                              newMed.frequency === pattern
+                                ? 'bg-[#28328c] text-white border-[#28328c]'
+                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            {pattern}
+                          </button>
+                        ),
+                      )}
+                      <input
+                        type="text"
+                        value={newMed.frequency}
+                        onChange={(e) => setNewMed((m) => ({ ...m, frequency: e.target.value }))}
+                        aria-label="Custom schedule"
+                        placeholder="e.g. 1/2-0-1"
+                        className="w-24 min-h-[32px] px-2 bg-white border border-slate-200 rounded-lg font-mono-tabular text-[11px]"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-600 mr-1">Days:</span>
+                      {['3 days', '5 days', '7 days', '10 days', '15 days', '30 days'].map((dur) => (
+                        <button
+                          key={dur}
+                          type="button"
+                          onClick={() => setNewMed((m) => ({ ...m, duration: dur }))}
+                          className={`min-h-[30px] px-2.5 rounded-lg font-semibold border cursor-pointer ${
+                            newMed.duration === dur
+                              ? 'bg-[#199fd9] text-white border-[#199fd9]'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {dur.replace(' days', 'd')}
+                        </button>
+                      ))}
+                      <input
+                        type="text"
+                        value={newMed.duration}
+                        onChange={(e) => setNewMed((m) => ({ ...m, duration: e.target.value }))}
+                        aria-label="Duration"
+                        placeholder="Duration"
+                        className="w-24 min-h-[30px] px-2 bg-white border border-slate-200 rounded-lg text-[11px]"
+                      />
+                    </div>
                   </div>
 
-                  {/* Advice, Follow-Up & Consult Fee */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100">
+                  {/* Next Follow-Up Scheduler */}
+                  <div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold text-slate-800 mr-1">Next Follow-Up:</span>
+                      {[
+                        { days: null, label: 'None' },
+                        { days: 7, label: '7 days' },
+                        { days: 15, label: '15 days' },
+                        { days: 30, label: '1 Month (30d)' },
+                      ].map((opt) => (
+                        <button
+                          key={String(opt.days)}
+                          type="button"
+                          onClick={() => setFollowUpDays(opt.days)}
+                          className={`min-h-[32px] px-2.5 rounded-lg font-semibold border cursor-pointer ${
+                            followUpDays === opt.days
+                              ? 'bg-teal-700 text-white border-teal-700'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                      {followUpDays && followUpDays > 0 && (
+                        <span className="text-[11px] font-semibold text-teal-800 ml-1">
+                          Due by {computeFollowUpDate(selectedVisit.visitDate, followUpDays)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Follow-Up Fee Eligibility Alert */}
+                  {followUpEligibility.status === 'on_time' && (
+                    <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="text-emerald-900">
+                        <strong>On-Time Follow-Up</strong> · Due by{' '}
+                        <span className="font-mono-tabular font-bold">
+                          {followUpEligibility.dueDate}
+                        </span>
+                        . Eligible for Follow-Up Fee.
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setConsultationFee(followUpFeeAmount)}
+                          className={`min-h-[32px] px-2.5 rounded-lg font-bold border cursor-pointer ${
+                            consultationFee === followUpFeeAmount
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                          }`}
+                        >
+                          Follow-Up ₹{followUpFeeAmount}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConsultationFee(staff.defaultFee || 300)}
+                          className={`min-h-[32px] px-2.5 rounded-lg font-bold border cursor-pointer ${
+                            consultationFee === (staff.defaultFee || 300)
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          Normal ₹{staff.defaultFee || 300}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {followUpEligibility.status === 'late' && (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="text-amber-950">
+                        <strong>Follow-Up Missed ({followUpEligibility.daysLate} day{followUpEligibility.daysLate === 1 ? '' : 's'} late)</strong>{' '}
+                        · Was due{' '}
+                        <span className="font-mono-tabular font-bold">
+                          {followUpEligibility.dueDate}
+                        </span>
+                        . Normal registration fee applies.
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setConsultationFee(staff.defaultFee || 300)}
+                          className={`min-h-[32px] px-2.5 rounded-lg font-bold border cursor-pointer ${
+                            consultationFee === (staff.defaultFee || 300)
+                              ? 'bg-amber-700 text-white border-amber-700'
+                              : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-100'
+                          }`}
+                        >
+                          Apply Normal ₹{staff.defaultFee || 300}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConsultationFee(followUpFeeAmount)}
+                          className={`min-h-[32px] px-2.5 rounded-lg font-semibold border cursor-pointer ${
+                            consultationFee === followUpFeeAmount
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          Override Follow-Up ₹{followUpFeeAmount}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Advice & Consult Fee */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-100">
                     <div>
                       <label htmlFor="doc-advice" className="block font-semibold text-slate-700 mb-1">
                         Clinical Advice
@@ -1378,7 +1577,7 @@ export function DoctorWorkspace({
                         type="text"
                         value={advice}
                         onChange={(e) => setAdvice(e.target.value)}
-                        placeholder="e.g. Warm saline rinses / Sunscreen SPF 50 daily"
+                        placeholder="e.g. Sunscreen SPF 50 daily"
                         className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl"
                       />
                     </div>
@@ -1392,6 +1591,19 @@ export function DoctorWorkspace({
                         min={0}
                         value={consultationFee}
                         onChange={(e) => setConsultationFee(Math.max(0, Number(e.target.value)))}
+                        className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="doc-followup-fee" className="block font-semibold text-slate-700 mb-1">
+                        Follow-Up Fee (INR)
+                      </label>
+                      <input
+                        id="doc-followup-fee"
+                        type="number"
+                        min={0}
+                        value={followUpFeeAmount}
+                        onChange={(e) => setFollowUpFeeAmount(Math.max(0, Number(e.target.value)))}
                         className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
                       />
                     </div>
@@ -1430,7 +1642,10 @@ export function DoctorWorkspace({
                         <button
                           key={mode}
                           type="button"
-                          onClick={() => setPaymentMode(mode)}
+                          onClick={() => {
+                            setPaymentMode(mode);
+                            if (mode !== 'UPI') setShowUpiQr(false);
+                          }}
                           className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                             paymentMode === mode
                               ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
@@ -1440,7 +1655,32 @@ export function DoctorWorkspace({
                           {mode}
                         </button>
                       ))}
+                      {paymentMode === 'UPI' && collectedAmountNum > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowUpiQr((v) => !v)}
+                          className={`min-h-[36px] px-3 rounded-xl text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer ${
+                            showUpiQr
+                              ? 'bg-[#28328c] text-white border-[#28328c]'
+                              : 'bg-white text-[#28328c] border-[#28328c]/30 hover:bg-indigo-50'
+                          }`}
+                        >
+                          <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                          {showUpiQr ? 'Hide QR' : 'Show QR'}
+                        </button>
+                      )}
                     </div>
+
+                    {paymentMode === 'UPI' && showUpiQr && collectedAmountNum > 0 && (
+                      <div className="max-w-xs">
+                        <UpiQrCard
+                          amount={collectedAmountNum}
+                          doctorCode={staff.code}
+                          note={`${formatToken(selectedVisit.department, selectedVisit.tokenNumber)} ${selectedVisit.patient.fullName}`}
+                          compact
+                        />
+                      </div>
+                    )}
 
                     {showPayOptions && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">

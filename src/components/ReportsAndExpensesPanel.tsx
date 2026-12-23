@@ -5,6 +5,9 @@ import {
   Download,
   IndianRupee,
   Plus,
+  Printer,
+  Receipt,
+  Search,
   Smartphone,
   Trash2,
   TrendingDown,
@@ -26,6 +29,12 @@ interface ReportsAndExpensesPanelProps {
   activeStaff: StaffProfile;
   activeProfile: ClinicProfileRecord | null;
   staffFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  onOpenPrintRx?: (visit: VisitRecord) => void;
+  onOpenPrintReceipt?: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+  onUpdatePaymentMode?: (
+    invoice: InvoiceRecord,
+    nextMode: 'Cash' | 'UPI' | 'Card',
+  ) => Promise<void>;
 }
 
 const EXPENSE_CATEGORIES = [
@@ -77,6 +86,9 @@ export function ReportsAndExpensesPanel({
   activeStaff,
   activeProfile,
   staffFetch,
+  onOpenPrintRx,
+  onOpenPrintReceipt,
+  onUpdatePaymentMode,
 }: ReportsAndExpensesPanelProps) {
   const lockedDept: 'skin' | 'dental' | null =
     activeStaff.role === 'doctor' &&
@@ -93,6 +105,9 @@ export function ReportsAndExpensesPanel({
 
   const [dayVisits, setDayVisits] = useState<VisitRecord[]>([]);
   const [loadingVisits, setLoadingVisits] = useState(false);
+  const [patientSearch, setPatientSearch] = useState('');
+  const [updatingModeId, setUpdatingModeId] = useState<number | null>(null);
+  const [modeError, setModeError] = useState('');
 
   const [expenses, setExpenses] = useState<ClinicExpenseRecord[]>([]);
   const [title, setTitle] = useState('');
@@ -251,13 +266,38 @@ export function ReportsAndExpensesPanel({
       }
     }
 
+    const q = patientSearch.trim().toLowerCase();
     return scopedVisits
       .map((visit) => ({
         visit,
         invoice: invByVisitId.get(visit.id) ?? null,
       }))
+      .filter(({ visit }) => {
+        if (!q) return true;
+        return (
+          visit.patient.fullName.toLowerCase().includes(q) ||
+          visit.patient.phone.toLowerCase().includes(q) ||
+          formatToken(visit.department, visit.tokenNumber).toLowerCase().includes(q)
+        );
+      })
       .sort((a, b) => a.visit.tokenNumber - b.visit.tokenNumber);
-  }, [dayVisits, deptScopedInvoices, effectiveDept, selectedDate]);
+  }, [dayVisits, deptScopedInvoices, effectiveDept, selectedDate, patientSearch]);
+
+  const handleModeChange = async (
+    invoice: InvoiceRecord,
+    nextMode: 'Cash' | 'UPI' | 'Card',
+  ) => {
+    if (!onUpdatePaymentMode || updatingModeId === invoice.id) return;
+    setUpdatingModeId(invoice.id);
+    setModeError('');
+    try {
+      await onUpdatePaymentMode(invoice, nextMode);
+    } catch (err) {
+      setModeError(err instanceof Error ? err.message : 'Unable to update payment mode');
+    } finally {
+      setUpdatingModeId(null);
+    }
+  };
 
   const addExpense = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -546,10 +586,28 @@ export function ReportsAndExpensesPanel({
             <Users className="h-4 w-4 text-[#199fd9]" />
             Patients on {formatReadableDate(selectedDate, today, yesterday)}
           </h3>
-          <span className="text-xs font-bold text-slate-600">
-            {selectedDayPatients.length} patient{selectedDayPatients.length === 1 ? '' : 's'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs">
+              <Search className="h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="search"
+                value={patientSearch}
+                onChange={(e) => setPatientSearch(e.target.value)}
+                placeholder="Search name, phone, token..."
+                aria-label="Search patients on selected date"
+                className="w-40 sm:w-48 text-xs text-slate-800 bg-transparent outline-none"
+              />
+            </label>
+            <span className="text-xs font-bold text-slate-600">
+              {selectedDayPatients.length} patient{selectedDayPatients.length === 1 ? '' : 's'}
+            </span>
+          </div>
         </div>
+        {modeError && (
+          <div className="px-4 py-2 bg-red-50 border-b border-red-200 text-xs font-semibold text-red-700">
+            {modeError}
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50/70 text-[11px] uppercase text-slate-500 border-b border-[#e2e6ec]">
@@ -558,26 +616,33 @@ export function ReportsAndExpensesPanel({
                 <th className="px-3 py-2.5 font-bold">Patient</th>
                 <th className="px-3 py-2.5 font-bold">Doctor</th>
                 <th className="px-3 py-2.5 font-bold">Payment Mode</th>
-                <th className="px-4 py-2.5 font-bold text-right">Amount Paid</th>
+                <th className="px-3 py-2.5 font-bold text-right">Amount Paid</th>
+                {(onOpenPrintRx || onOpenPrintReceipt) && (
+                  <th className="px-4 py-2.5 font-bold text-right">Print</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#e2e6ec]">
               {loadingVisits ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                  <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
                     Loading patients for {selectedDate}...
                   </td>
                 </tr>
               ) : selectedDayPatients.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
-                    No patients visited on {formatReadableDate(selectedDate, today, yesterday)}.
+                  <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
+                    {patientSearch.trim()
+                      ? `No patients match "${patientSearch.trim()}" on ${formatReadableDate(selectedDate, today, yesterday)}.`
+                      : `No patients visited on ${formatReadableDate(selectedDate, today, yesterday)}.`}
                   </td>
                 </tr>
               ) : (
                 selectedDayPatients.map(({ visit, invoice }) => {
                   const paid = invoice?.paidAmount ?? 0;
                   const bucket = paid > 0 ? classifyPaymentMode(invoice?.paymentMode) : null;
+                  const currentModeLabel: 'Cash' | 'UPI' | 'Card' =
+                    bucket === 'upi' ? 'UPI' : bucket === 'card' ? 'Card' : 'Cash';
                   const docName =
                     staff.find((s) => s.code === visit.doctorCode)?.name || visit.doctorCode;
                   return (
@@ -594,7 +659,30 @@ export function ReportsAndExpensesPanel({
                       </td>
                       <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">{docName}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">
-                        {bucket === 'upi' ? (
+                        {invoice && paid > 0 && onUpdatePaymentMode ? (
+                          <select
+                            aria-label={`Change payment mode for ${visit.patient.fullName}`}
+                            value={currentModeLabel}
+                            disabled={updatingModeId === invoice.id}
+                            onChange={(e) =>
+                              void handleModeChange(
+                                invoice,
+                                e.target.value as 'Cash' | 'UPI' | 'Card',
+                              )
+                            }
+                            className={`rounded-full border px-2 py-0.5 text-[11px] font-bold cursor-pointer outline-none ${
+                              currentModeLabel === 'UPI'
+                                ? 'bg-sky-100 border-sky-300 text-sky-900'
+                                : currentModeLabel === 'Cash'
+                                  ? 'bg-amber-100 border-amber-300 text-amber-900'
+                                  : 'bg-indigo-100 border-indigo-300 text-indigo-900'
+                            }`}
+                          >
+                            <option value="UPI">UPI</option>
+                            <option value="Cash">Cash</option>
+                            <option value="Card">Card</option>
+                          </select>
+                        ) : bucket === 'upi' ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">
                             UPI
                           </span>
@@ -612,9 +700,37 @@ export function ReportsAndExpensesPanel({
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono-tabular font-bold text-slate-900 whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right font-mono-tabular font-bold text-slate-900 whitespace-nowrap">
                         ₹{paid.toLocaleString('en-IN')}
                       </td>
+                      {(onOpenPrintRx || onOpenPrintReceipt) && (
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {onOpenPrintRx && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPrintRx(visit)}
+                                className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                title="Print Prescription"
+                              >
+                                <Printer className="w-3 h-3" />
+                                Rx
+                              </button>
+                            )}
+                            {onOpenPrintReceipt && invoice && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPrintReceipt(visit, invoice)}
+                                className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                title="Print Receipt"
+                              >
+                                <Receipt className="w-3 h-3" />
+                                Receipt
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })

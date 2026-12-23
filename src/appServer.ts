@@ -155,11 +155,37 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     }
   };
 
+  const parseDoctorUpiMap = (
+    settings: Record<string, string>,
+  ): Record<string, { upiId: string; payeeName?: string }> => {
+    const raw = settings['doctorUpiMap'];
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+      const out: Record<string, { upiId: string; payeeName?: string }> = {};
+      for (const [code, val] of Object.entries(parsed as Record<string, unknown>)) {
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          const entry = val as { upiId?: unknown; payeeName?: unknown };
+          const upiId = typeof entry.upiId === 'string' ? entry.upiId.trim() : '';
+          const payeeName = typeof entry.payeeName === 'string' ? entry.payeeName.trim() : '';
+          if (upiId || payeeName) {
+            out[code] = { upiId, ...(payeeName ? { payeeName } : {}) };
+          }
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  };
+
   const buildSettingsPayload = (settings: Record<string, string>) => {
     const wa = resolveWhatsAppConfig(settings);
     return {
       upiId: settings['upiId'] ?? '',
       payeeName: settings['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
+      doctorUpiMap: parseDoctorUpiMap(settings),
       tvNotice: settings['tvNotice'] ?? '',
       tvNoticeMarathi: settings['tvNoticeMarathi'] ?? '',
       whatsappAutoSend: wa.autoSend,
@@ -1611,13 +1637,37 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     }
   });
 
-  // Public UPI details for payment QR
-  app.get('/api/public/upi', async (_req: Request, res: Response) => {
+  // Public UPI details for payment QR (supports per-doctor ?doctorCode= override)
+  app.get('/api/public/upi', async (req: Request, res: Response) => {
     try {
+      const doctorCode =
+        typeof req.query['doctorCode'] === 'string' ? req.query['doctorCode'].trim() : '';
       const settings = await getClinicSettings();
+      const clinicUpiId = settings['upiId'] ?? '';
+      const clinicPayeeName = settings['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic';
+      if (doctorCode) {
+        const doctorUpiMap = parseDoctorUpiMap(settings);
+        const docEntry = doctorUpiMap[doctorCode];
+        if (docEntry?.upiId) {
+          let fallbackName = clinicPayeeName;
+          if (!docEntry.payeeName) {
+            const staffRow = await getStaffProfileByCode(doctorCode);
+            if (staffRow?.name) fallbackName = staffRow.name;
+          }
+          res.json({
+            upiId: docEntry.upiId,
+            payeeName: docEntry.payeeName || fallbackName,
+            doctorCode,
+            isDoctorSpecific: true,
+          });
+          return;
+        }
+      }
       res.json({
-        upiId: settings['upiId'] ?? '',
-        payeeName: settings['payeeName'] ?? 'Chaudhari Skin & Dental Care Clinic',
+        upiId: clinicUpiId,
+        payeeName: clinicPayeeName,
+        doctorCode: doctorCode || undefined,
+        isDoctorSpecific: false,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to load UPI settings';
@@ -1645,6 +1695,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       const body = req.body as {
         upiId?: string;
         payeeName?: string;
+        doctorUpiMap?: Record<string, { upiId?: string; payeeName?: string }>;
         tvNotice?: string;
         tvNoticeMarathi?: string;
         whatsappAutoSend?: boolean;
@@ -1671,6 +1722,41 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
         updates['payeeName'] = payeeName;
+      }
+      if (body.doctorUpiMap !== undefined) {
+        if (
+          !body.doctorUpiMap ||
+          typeof body.doctorUpiMap !== 'object' ||
+          Array.isArray(body.doctorUpiMap)
+        ) {
+          res.status(400).json({ error: 'Invalid doctor UPI settings format.' });
+          return;
+        }
+        const cleanedMap: Record<string, { upiId: string; payeeName?: string }> = {};
+        for (const [docCode, entry] of Object.entries(body.doctorUpiMap)) {
+          if (!docCode.trim() || !entry || typeof entry !== 'object') continue;
+          const docUpi = typeof entry.upiId === 'string' ? entry.upiId.trim() : '';
+          const docPayee = typeof entry.payeeName === 'string' ? entry.payeeName.trim() : '';
+          if (docUpi && !/^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,}$/.test(docUpi)) {
+            res.status(400).json({
+              error: `Invalid UPI ID for ${docCode}. Example: doctorname@okaxis`,
+            });
+            return;
+          }
+          if (docPayee.length > 80) {
+            res.status(400).json({
+              error: `Payee name for ${docCode} must be 80 characters or less.`,
+            });
+            return;
+          }
+          if (docUpi || docPayee) {
+            cleanedMap[docCode.trim()] = {
+              upiId: docUpi,
+              ...(docPayee ? { payeeName: docPayee } : {}),
+            };
+          }
+        }
+        updates['doctorUpiMap'] = JSON.stringify(cleanedMap);
       }
       if (body.tvNotice !== undefined) {
         const tvNotice = body.tvNotice.trim();

@@ -1092,6 +1092,7 @@ export function ReceptionWorkspace({
                     0,
                     activeInvoice.subtotal - Math.max(0, Math.round(Number(discountInput) || 0)),
                   )}
+                  doctorCode={activeInvoice.doctorCode}
                   note={activeInvoice.invoiceNumber}
                 />
               )}

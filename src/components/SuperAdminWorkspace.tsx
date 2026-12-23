@@ -179,6 +179,9 @@ export function SuperAdminWorkspace({
   // UPI payment settings + TV display ticker settings
   const [upiId, setUpiId] = useState('');
   const [payeeName, setPayeeName] = useState('Chaudhari Skin & Dental Care Clinic');
+  const [doctorUpiMap, setDoctorUpiMap] = useState<
+    Record<string, { upiId: string; payeeName?: string }>
+  >({});
   const [tvNotice, setTvNotice] = useState('');
   const [tvNoticeMarathi, setTvNoticeMarathi] = useState('');
   const [whatsappAutoSend, setWhatsappAutoSend] = useState(true);
@@ -257,6 +260,7 @@ export function SuperAdminWorkspace({
           settings?: {
             upiId?: string;
             payeeName?: string;
+            doctorUpiMap?: Record<string, { upiId: string; payeeName?: string }>;
             tvNotice?: string;
             tvNoticeMarathi?: string;
             whatsappAutoSend?: boolean;
@@ -269,6 +273,7 @@ export function SuperAdminWorkspace({
         };
         setUpiId(data.settings?.upiId ?? '');
         setPayeeName(data.settings?.payeeName || 'Chaudhari Skin & Dental Care Clinic');
+        setDoctorUpiMap(data.settings?.doctorUpiMap ?? {});
         setTvNotice(data.settings?.tvNotice ?? '');
         setTvNoticeMarathi(data.settings?.tvNoticeMarathi ?? '');
         setWhatsappAutoSend(data.settings?.whatsappAutoSend !== false);
@@ -414,6 +419,7 @@ export function SuperAdminWorkspace({
         body: JSON.stringify({
           upiId: upiId.trim(),
           payeeName: payeeName.trim(),
+          doctorUpiMap,
           tvNotice: tvNotice.trim(),
           tvNoticeMarathi: tvNoticeMarathi.trim(),
           whatsappAutoSend,
@@ -426,6 +432,7 @@ export function SuperAdminWorkspace({
         settings?: {
           upiId?: string;
           payeeName?: string;
+          doctorUpiMap?: Record<string, { upiId: string; payeeName?: string }>;
           tvNotice?: string;
           tvNoticeMarathi?: string;
           whatsappAutoSend?: boolean;
@@ -440,6 +447,7 @@ export function SuperAdminWorkspace({
       if (!res.ok) throw new Error(data.error || 'Could not save settings');
       setUpiId(data.settings?.upiId ?? '');
       setPayeeName(data.settings?.payeeName || 'Chaudhari Skin & Dental Care Clinic');
+      setDoctorUpiMap(data.settings?.doctorUpiMap ?? {});
       setTvNotice(data.settings?.tvNotice ?? '');
       setTvNoticeMarathi(data.settings?.tvNoticeMarathi ?? '');
       setWhatsappAutoSend(data.settings?.whatsappAutoSend !== false);
@@ -633,7 +641,7 @@ export function SuperAdminWorkspace({
                 </div>
                 <div>
                   <label htmlFor="upi-payee" className="block font-medium text-slate-700 mb-1">
-                    Payee Name (shown in UPI app)
+                    Default Payee Name (shown in UPI app)
                   </label>
                   <input
                     id="upi-payee"
@@ -643,6 +651,74 @@ export function SuperAdminWorkspace({
                     maxLength={80}
                     className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
                   />
+                </div>
+              </div>
+
+              {/* Per-Doctor UPI IDs */}
+              <div className="border-t border-slate-100 pt-3 space-y-2.5 text-xs">
+                <div>
+                  <div className="font-bold text-slate-900">
+                    Separate UPI ID per Doctor
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Each doctor&apos;s QR code will send money directly to their own UPI ID. If left blank, the default clinic UPI ID above is used.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  {staffList
+                    .filter((s) => s.role === 'doctor')
+                    .map((doc) => {
+                      const entry = doctorUpiMap[doc.code] ?? { upiId: '', payeeName: '' };
+                      return (
+                        <div
+                          key={doc.code}
+                          className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center rounded-xl border border-slate-200 bg-slate-50/70 p-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate">{doc.name}</div>
+                            <div className="text-[10px] uppercase text-slate-500">
+                              {doc.department || 'doctor'}
+                            </div>
+                          </div>
+                          <input
+                            type="text"
+                            value={entry.upiId}
+                            onChange={(e) =>
+                              setDoctorUpiMap((prev) => ({
+                                ...prev,
+                                [doc.code]: {
+                                  ...entry,
+                                  upiId: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder={`${doc.code}@okaxis`}
+                            aria-label={`UPI ID for ${doc.name}`}
+                            autoCapitalize="off"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-mono-tabular"
+                          />
+                          <input
+                            type="text"
+                            value={entry.payeeName ?? ''}
+                            onChange={(e) =>
+                              setDoctorUpiMap((prev) => ({
+                                ...prev,
+                                [doc.code]: {
+                                  ...entry,
+                                  payeeName: e.target.value,
+                                },
+                              }))
+                            }
+                            placeholder="Payee name (optional)"
+                            aria-label={`Payee name for ${doc.name}`}
+                            maxLength={80}
+                            className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-200 rounded-lg"
+                          />
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
 
