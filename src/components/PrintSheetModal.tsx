@@ -372,9 +372,9 @@ export function PrintSheetModal({
           {/* Subtle Background Watermark Emblem */}
           <div
             aria-hidden="true"
-            className="pointer-events-none select-none fixed sm:absolute inset-0 flex items-center justify-center opacity-[0.035] overflow-hidden"
+            className="print-watermark pointer-events-none select-none absolute inset-0 flex items-center justify-center opacity-[0.04] overflow-hidden"
           >
-            <DepartmentEmblem department={visit.department} size={320} />
+            <DepartmentEmblem department={visit.department} size={300} />
           </div>
 
           <div className="relative z-10 space-y-5">
@@ -681,8 +681,8 @@ export function PrintSheetModal({
                     </table>
                   </div>
 
-                  {/* Totals + Amount in Words */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          {/* Totals + Amount in Words */}
+                  <div className="print-avoid-break grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div className="rounded-xl bg-slate-50 border border-[#e2e6ec] p-4 flex flex-col justify-between gap-2">
                       <div>
                         <div className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400">
@@ -748,7 +748,7 @@ export function PrintSheetModal({
           )}
 
           {/* Footer & Doctor Signature Block */}
-          <div className="pt-5 border-t-2 border-slate-200 flex flex-wrap justify-between items-end gap-4 text-xs text-slate-500">
+          <div className="print-avoid-break pt-5 border-t-2 border-slate-200 flex flex-wrap justify-between items-end gap-4 text-xs text-slate-500">
             <div className="space-y-1">
               <div className="font-bold text-slate-800">
                 {activeProfile?.footerNote || `Thank you! Get well soon · धन्यवाद, लवकर बरे व्हा!`}
