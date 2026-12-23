@@ -645,6 +645,18 @@ export default function App() {
             ),
           };
         });
+      } else if (event.type === 'patient:deleted') {
+        const { id } = event.payload as { id: number };
+        setClinicData((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            patients: prev.patients.filter((p) => p.id !== id),
+            visits: prev.visits.filter((v) => v.patientId !== id),
+            invoices: prev.invoices.filter((inv) => inv.patientId !== id),
+            appointments: prev.appointments.filter((a) => a.patientId !== id),
+          };
+        });
       } else if (event.type === 'invoice:updated' || event.type === 'invoice:created') {
         const updatedInv = event.payload as InvoiceRecord;
         const st = activeStaffRef.current;
@@ -887,6 +899,24 @@ export default function App() {
       };
     });
     return updated;
+  };
+
+  const deletePatientRecord = async (id: number) => {
+    const res = await staffFetch(`/api/patients/${id}`, {
+      method: 'DELETE',
+    });
+    const data = (await res.json()) as { ok?: boolean; error?: string };
+    if (!res.ok) throw new Error(data.error || 'Failed to delete patient');
+    setClinicData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        patients: prev.patients.filter((p) => p.id !== id),
+        visits: prev.visits.filter((v) => v.patientId !== id),
+        invoices: prev.invoices.filter((inv) => inv.patientId !== id),
+        appointments: prev.appointments.filter((a) => a.patientId !== id),
+      };
+    });
   };
 
   const sendClinicAlert = async (payload: {
@@ -1346,6 +1376,7 @@ export default function App() {
             }
             onFetchPatientHistory={fetchPatientHistory}
             onUpdatePatient={updatePatientRecord}
+            onDeletePatient={activeStaff.role === 'super_admin' ? deletePatientRecord : undefined}
             onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
             onOpenPrintReceipt={(visit, invoice) =>
               setPrintState({ mode: 'receipt', visit, invoice })
@@ -1656,6 +1687,7 @@ export default function App() {
               );
             }}
             onUpdatePatient={updatePatientRecord}
+            onDeletePatient={deletePatientRecord}
             onFetchPatientHistory={fetchPatientHistory}
             onCreateTemplate={async (payload) => {
               const res = await staffFetch('/api/templates', {

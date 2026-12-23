@@ -21,6 +21,7 @@ import {
   createWhatsAppLog,
   deleteClinicalTemplate,
   deletePatientAttachment,
+  deletePatientCascade,
   getClinicBackupByDate,
   getClinicSettings,
   getInvoiceById,
@@ -691,12 +692,61 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     },
   );
 
+  app.delete(
+    '/api/patients/:id',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        if (req.staff?.role !== 'super_admin') {
+          res.status(403).json({ error: 'Only Super Admin can delete patients.' });
+          return;
+        }
+        const id = Number(req.params['id']);
+        if (!Number.isInteger(id) || id <= 0) {
+          res.status(400).json({ error: 'Invalid patient ID' });
+          return;
+        }
+        const deleted = await deletePatientCascade(id);
+        if (!deleted) {
+          res.status(404).json({ error: 'Patient not found' });
+          return;
+        }
+        broadcastEvent('patient:deleted', { id: deleted.id });
+        await logAudit(
+          req.staff,
+          'delete',
+          'patient',
+          deleted.id,
+          `Deleted patient ${deleted.fullName} (${deleted.uhid}) and associated records.`,
+        );
+        res.json({ ok: true, deletedId: deleted.id, patient: deleted });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to delete patient';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
   // Visits & OPD Queue
   app.get('/api/visits', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
     try {
       const date = typeof req.query['date'] === 'string' ? req.query['date'] : getTodayYmd();
-      const rows = await listVisits(date);
-      res.json({ visits: rows });
+      const [rows, activeProfileId] = await Promise.all([
+        listVisits(date),
+        resolveRequestProfileId(req),
+      ]);
+      const scopedIds = activeProfileId ? await getProfileScopedIds(activeProfileId) : null;
+      const doctorDept =
+        req.staff?.role === 'doctor' &&
+        (req.staff.department === 'skin' || req.staff.department === 'dental')
+          ? req.staff.department
+          : undefined;
+      const filtered = rows.filter((v) => {
+        if (scopedIds && !scopedIds.visitIds.has(v.id)) return false;
+        if (doctorDept && v.department !== doctorDept) return false;
+        return true;
+      });
+      res.json({ visits: filtered });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to fetch visits';
       res.status(500).json({ error: message });

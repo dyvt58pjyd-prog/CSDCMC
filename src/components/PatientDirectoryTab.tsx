@@ -12,6 +12,7 @@ import {
   Printer,
   Receipt,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -78,6 +79,7 @@ interface PatientDirectoryTabProps {
       medicalHistory?: string;
     },
   ) => Promise<PatientRecord>;
+  onDeletePatient?: (id: number) => Promise<void>;
   onOpenPrintRx?: (visit: VisitRecord) => void;
   onOpenPrintReceipt?: (visit: VisitRecord, invoice: InvoiceRecord) => void;
 }
@@ -89,6 +91,7 @@ export function PatientDirectoryTab({
   lockedDepartment,
   onFetchPatientHistory,
   onUpdatePatient,
+  onDeletePatient,
   onOpenPrintRx,
   onOpenPrintReceipt,
 }: PatientDirectoryTabProps) {
@@ -117,6 +120,26 @@ export function PatientDirectoryTab({
     medicalHistory: '',
   });
   const [savingEdit, setSavingEdit] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PatientRecord | null>(null);
+  const [deletingPatient, setDeletingPatient] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || !onDeletePatient || deletingPatient) return;
+    setDeletingPatient(true);
+    setDeleteError('');
+    try {
+      await onDeletePatient(deleteTarget.id);
+      if (selectedPatient?.id === deleteTarget.id) {
+        setSelectedPatient(null);
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete patient.');
+    } finally {
+      setDeletingPatient(false);
+    }
+  };
 
   const activeDepartment = lockedDepartment ?? deptFilter;
 
@@ -584,6 +607,20 @@ export function PatientDirectoryTab({
                         >
                           <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
+                        {onDeletePatient && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError('');
+                              setDeleteTarget(p);
+                            }}
+                            aria-label={`Delete ${p.fullName}`}
+                            title="Delete patient (Super Admin)"
+                            className="p-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -621,14 +658,29 @@ export function PatientDirectoryTab({
                 )}
               </div>
 
-              <button
-                type="button"
-                aria-label="Close patient record"
-                onClick={() => setSelectedPatient(null)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onDeletePatient && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteError('');
+                      setDeleteTarget(selectedPatient);
+                    }}
+                    className="min-h-[38px] px-3 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Delete
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Close patient record"
+                  onClick={() => setSelectedPatient(null)}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             {/* Summary KPIs + Tab Toggle */}
@@ -1030,6 +1082,61 @@ export function PatientDirectoryTab({
               {savingEdit ? 'Saving Changes...' : 'Save Patient Details'}
             </button>
           </form>
+        </div>
+      )}
+
+      {/* Super Admin Delete Patient Confirmation Modal */}
+      {deleteTarget && onDeletePatient && (
+        <div
+          className="animate-backdrop-in fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm delete patient"
+        >
+          <div className="bg-white border border-red-200 rounded-2xl max-w-md w-full p-5 space-y-4 animate-modal-pop text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-red-700">
+                <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
+                <h3 className="text-base font-bold text-slate-900">Delete Patient?</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Cancel delete"
+                onClick={() => {
+                  if (!deletingPatient) setDeleteTarget(null);
+                }}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+            <p className="text-slate-700 leading-relaxed">
+              This will permanently delete <strong>{deleteTarget.fullName}</strong> ({deleteTarget.uhid}) along with all of their visits, prescriptions, bills, appointments, and attachments. This cannot be undone.
+            </p>
+            {deleteError && (
+              <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-red-700 font-semibold">
+                {deleteError}
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={deletingPatient}
+                onClick={() => setDeleteTarget(null)}
+                className="flex-1 min-h-[42px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 font-semibold text-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingPatient}
+                onClick={() => void handleConfirmDelete()}
+                className="flex-1 min-h-[42px] rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold cursor-pointer"
+              >
+                {deletingPatient ? 'Deleting...' : 'Delete Permanently'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

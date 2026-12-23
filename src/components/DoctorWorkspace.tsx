@@ -2,21 +2,18 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import {
   AlertTriangle,
   ArrowRightLeft,
-  Calendar,
   Check,
   CheckCircle2,
   ClipboardList,
   Copy,
   History,
   IndianRupee,
-  Plus,
   Printer,
   Receipt,
   Sparkles,
   Stethoscope,
   Trash2,
   Tv,
-  Users,
   X,
 } from 'lucide-react';
 import type {

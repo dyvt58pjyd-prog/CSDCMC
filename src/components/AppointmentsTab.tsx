@@ -9,7 +9,6 @@ import type {
 } from '../types/clinic.ts';
 import {
   CLINIC_TIME_SLOTS,
-  formatToken,
   getDoctorShortName,
   getStatusLabel,
   getTodayYmd,

@@ -114,6 +114,7 @@ interface SuperAdminWorkspaceProps {
       medicalHistory?: string;
     },
   ) => Promise<PatientRecord>;
+  onDeletePatient?: (id: number) => Promise<void>;
   onFetchPatientHistory: (patientId: number) => Promise<{
     visits: Omit<VisitRecord, 'patient'>[];
     invoices: InvoiceRecord[];
@@ -141,6 +142,7 @@ export function SuperAdminWorkspace({
   onNavigatePage,
   onUpdateStaff,
   onUpdatePatient,
+  onDeletePatient,
   onFetchPatientHistory,
   onCreateTemplate,
   onDeleteTemplate,
@@ -1257,6 +1259,7 @@ export function SuperAdminWorkspace({
           appointments={appointments}
           onFetchPatientHistory={onFetchPatientHistory}
           onUpdatePatient={onUpdatePatient}
+          onDeletePatient={onDeletePatient}
           onOpenPrintRx={onOpenPrintRx}
           onOpenPrintReceipt={onOpenPrintReceipt}
         />

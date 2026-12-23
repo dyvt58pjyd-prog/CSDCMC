@@ -286,6 +286,37 @@ export async function updatePatient(
   }
 }
 
+export async function deletePatientCascade(id: number) {
+  try {
+    return await db.transaction(async (tx) => {
+      const existingRows = await tx.select().from(patients).where(eq(patients.id, id)).limit(1);
+      const existing = existingRows[0];
+      if (!existing) return null;
+
+      await tx.delete(invoices).where(eq(invoices.patientId, id));
+      await tx.delete(visits).where(eq(visits.patientId, id));
+      await tx.delete(appointments).where(eq(appointments.patientId, id));
+      await tx.delete(patientAttachments).where(eq(patientAttachments.patientId, id));
+      await tx.delete(whatsappLogs).where(eq(whatsappLogs.patientId, id));
+
+      // Clean up optional tables created via practoQueries only if they exist
+      // (Check to_regclass first so a missing table never aborts the Postgres transaction.)
+      for (const table of ['lab_orders', 'consent_forms', 'patient_communications']) {
+        const regRes = await tx.execute(sql.raw(`SELECT to_regclass('public.${table}') AS reg`));
+        const regRow = (regRes as unknown as { rows?: Array<{ reg?: string | null }> }).rows?.[0];
+        if (regRow?.reg) {
+          await tx.execute(sql.raw(`DELETE FROM ${table} WHERE patient_id = ${Number(id)}`));
+        }
+      }
+
+      const [deleted] = await tx.delete(patients).where(eq(patients.id, id)).returning();
+      return deleted ?? existing;
+    });
+  } catch (error) {
+    throw wrapDbError('deletePatientCascade', error);
+  }
+}
+
 export async function listVisits(date?: string) {
   try {
     const targetDate = date || getTodayYmd();
