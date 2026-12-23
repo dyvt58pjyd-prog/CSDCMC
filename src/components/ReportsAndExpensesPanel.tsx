@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Banknote,
+  Calendar as CalendarIcon,
   Download,
   IndianRupee,
   Plus,
+  Smartphone,
   Trash2,
   TrendingDown,
-  TrendingUp,
+  Users,
   Wallet,
 } from 'lucide-react';
 import type {
@@ -13,8 +16,9 @@ import type {
   ClinicProfileRecord,
   InvoiceRecord,
   StaffProfile,
+  VisitRecord,
 } from '../types/clinic.ts';
-import { getTodayYmd } from '../utils/clinicLogic.ts';
+import { formatToken, getTodayYmd } from '../utils/clinicLogic.ts';
 
 interface ReportsAndExpensesPanelProps {
   invoices: InvoiceRecord[];
@@ -42,6 +46,31 @@ function subtractDays(ymd: string, days: number): string {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
+function formatReadableDate(ymd: string, today: string, yesterday: string): string {
+  if (ymd === today) return `Today (${ymd})`;
+  if (ymd === yesterday) return `Yesterday (${ymd})`;
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function classifyPaymentMode(mode?: string): 'cash' | 'upi' | 'card' {
+  const m = (mode || '').toLowerCase();
+  if (m.includes('upi') || m.includes('gpay') || m.includes('phonepe') || m.includes('paytm')) {
+    return 'upi';
+  }
+  if (m.includes('card')) return 'card';
+  return 'cash';
+}
+
+function getInvoiceDate(inv: InvoiceRecord): string {
+  return inv.visit?.visitDate || inv.createdAt.slice(0, 10);
+}
+
 export function ReportsAndExpensesPanel({
   invoices,
   staff,
@@ -55,9 +84,16 @@ export function ReportsAndExpensesPanel({
       ? activeStaff.department
       : null;
   const today = getTodayYmd();
-  const [range, setRange] = useState<'today' | '7d' | '30d' | 'all'>('today');
+  const yesterday = useMemo(() => subtractDays(today, 1), [today]);
+
+  const [range, setRange] = useState<'today' | 'yesterday' | 'custom' | '7d' | '30d' | 'all'>('today');
+  const [selectedDate, setSelectedDate] = useState<string>(today);
   const [deptFilter, setDeptFilter] = useState<'all' | 'skin' | 'dental'>(lockedDept ?? 'all');
   const effectiveDept: 'all' | 'skin' | 'dental' = lockedDept ?? deptFilter;
+
+  const [dayVisits, setDayVisits] = useState<VisitRecord[]>([]);
+  const [loadingVisits, setLoadingVisits] = useState(false);
+
   const [expenses, setExpenses] = useState<ClinicExpenseRecord[]>([]);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState(EXPENSE_CATEGORIES[0]);
@@ -78,66 +114,83 @@ export function ReportsAndExpensesPanel({
     void loadExpenses();
   }, [loadExpenses]);
 
-  const fromDate = useMemo(() => {
-    if (range === 'today') return today;
-    if (range === '7d') return subtractDays(today, 6);
-    if (range === '30d') return subtractDays(today, 29);
-    return '0000-01-01';
-  }, [range, today]);
+  // Fetch the patient visit list for the currently selected date
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingVisits(true);
+    void (async () => {
+      try {
+        const res = await staffFetch(`/api/visits?date=${encodeURIComponent(selectedDate)}`);
+        if (!cancelled && res.ok) {
+          const data = (await res.json()) as { visits?: VisitRecord[] };
+          setDayVisits(data.visits ?? []);
+        }
+      } catch {
+        if (!cancelled) setDayVisits([]);
+      } finally {
+        if (!cancelled) setLoadingVisits(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDate, staffFetch]);
 
-  const dateInvoices = useMemo(
+  const selectRange = (next: 'today' | 'yesterday' | '7d' | '30d' | 'all') => {
+    setRange(next);
+    if (next === 'today') setSelectedDate(today);
+    else if (next === 'yesterday') setSelectedDate(yesterday);
+  };
+
+  const { fromDate, toDate } = useMemo(() => {
+    if (range === 'today') return { fromDate: today, toDate: today };
+    if (range === 'yesterday') return { fromDate: yesterday, toDate: yesterday };
+    if (range === 'custom') return { fromDate: selectedDate, toDate: selectedDate };
+    if (range === '7d') return { fromDate: subtractDays(today, 6), toDate: today };
+    if (range === '30d') return { fromDate: subtractDays(today, 29), toDate: today };
+    return { fromDate: '0000-01-01', toDate: '9999-12-31' };
+  }, [range, today, yesterday, selectedDate]);
+
+  const deptScopedInvoices = useMemo(
     () =>
-      invoices.filter((inv) => {
-        const d = inv.visit?.visitDate || inv.createdAt.slice(0, 10);
-        return d >= fromDate && d <= today;
-      }),
-    [invoices, fromDate, today],
+      effectiveDept === 'all'
+        ? invoices
+        : invoices.filter((inv) => inv.department === effectiveDept),
+    [invoices, effectiveDept],
   );
 
   const filteredInvoices = useMemo(
     () =>
-      effectiveDept === 'all'
-        ? dateInvoices
-        : dateInvoices.filter((inv) => inv.department === effectiveDept),
-    [dateInvoices, effectiveDept],
+      deptScopedInvoices.filter((inv) => {
+        const d = getInvoiceDate(inv);
+        return d >= fromDate && d <= toDate;
+      }),
+    [deptScopedInvoices, fromDate, toDate],
   );
 
-  const deptTotals = useMemo(() => {
-    const skin = { billed: 0, collected: 0, pending: 0, count: 0 };
-    const dental = { billed: 0, collected: 0, pending: 0, count: 0 };
-    for (const inv of dateInvoices) {
-      const bucket = inv.department === 'dental' ? dental : skin;
-      bucket.count += 1;
-      bucket.billed += inv.total;
-      bucket.collected += inv.paidAmount;
-      bucket.pending += Math.max(0, inv.total - inv.paidAmount);
-    }
-    return { skin, dental };
-  }, [dateInvoices]);
-
   const filteredExpenses = useMemo(
-    () => expenses.filter((e) => e.expenseDate >= fromDate && e.expenseDate <= today),
-    [expenses, fromDate, today],
+    () => expenses.filter((e) => e.expenseDate >= fromDate && e.expenseDate <= toDate),
+    [expenses, fromDate, toDate],
   );
 
   const summary = useMemo(() => {
     let billed = 0;
     let collected = 0;
     let pending = 0;
-    const byMode: Record<string, number> = {};
-    const byDept: Record<string, number> = { skin: 0, dental: 0 };
-    const byDoctor: Record<string, number> = {};
+    let cash = 0;
+    let upi = 0;
+    let card = 0;
 
     for (const inv of filteredInvoices) {
       billed += inv.total;
       collected += inv.paidAmount;
       pending += Math.max(0, inv.total - inv.paidAmount);
       if (inv.paidAmount > 0) {
-        const mode = inv.paymentMode || 'Cash';
-        byMode[mode] = (byMode[mode] ?? 0) + inv.paidAmount;
+        const bucket = classifyPaymentMode(inv.paymentMode);
+        if (bucket === 'upi') upi += inv.paidAmount;
+        else if (bucket === 'card') card += inv.paidAmount;
+        else cash += inv.paidAmount;
       }
-      byDept[inv.department] = (byDept[inv.department] ?? 0) + inv.paidAmount;
-      byDoctor[inv.doctorCode] = (byDoctor[inv.doctorCode] ?? 0) + inv.paidAmount;
     }
 
     const totalExpenses = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
@@ -145,13 +198,66 @@ export function ReportsAndExpensesPanel({
       billed,
       collected,
       pending,
+      cash,
+      upi,
+      card,
       totalExpenses,
       net: collected - totalExpenses,
-      byMode,
-      byDept,
-      byDoctor,
     };
   }, [filteredInvoices, filteredExpenses]);
+
+  // Day-wise collection table (always shows Cash, UPI, Card, Total separated per day)
+  const dayWiseRows = useMemo(() => {
+    const map = new Map<
+      string,
+      { date: string; count: number; cash: number; upi: number; card: number; total: number; pending: number }
+    >();
+    const source =
+      range === 'today' || range === 'yesterday' || range === 'custom'
+        ? deptScopedInvoices.filter((inv) => getInvoiceDate(inv) >= subtractDays(today, 13))
+        : filteredInvoices;
+
+    for (const inv of source) {
+      const date = getInvoiceDate(inv);
+      const row =
+        map.get(date) ?? { date, count: 0, cash: 0, upi: 0, card: 0, total: 0, pending: 0 };
+      row.count += 1;
+      row.total += inv.paidAmount;
+      row.pending += Math.max(0, inv.total - inv.paidAmount);
+      if (inv.paidAmount > 0) {
+        const bucket = classifyPaymentMode(inv.paymentMode);
+        if (bucket === 'upi') row.upi += inv.paidAmount;
+        else if (bucket === 'card') row.card += inv.paidAmount;
+        else row.cash += inv.paidAmount;
+      }
+      map.set(date, row);
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
+  }, [deptScopedInvoices, filteredInvoices, range, today]);
+
+  // Patient list for selectedDate merged with their invoice/payment status
+  const selectedDayPatients = useMemo(() => {
+    const scopedVisits = dayVisits.filter(
+      (v) =>
+        (effectiveDept === 'all' || v.department === effectiveDept) &&
+        v.status !== 'cancelled' &&
+        v.status !== 'rejected',
+    );
+    const invByVisitId = new Map<number, InvoiceRecord>();
+    for (const inv of deptScopedInvoices) {
+      if (getInvoiceDate(inv) === selectedDate) {
+        invByVisitId.set(inv.visitId, inv);
+      }
+    }
+
+    return scopedVisits
+      .map((visit) => ({
+        visit,
+        invoice: invByVisitId.get(visit.id) ?? null,
+      }))
+      .sort((a, b) => a.visit.tokenNumber - b.visit.tokenNumber);
+  }, [dayVisits, deptScopedInvoices, effectiveDept, selectedDate]);
 
   const addExpense = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -186,54 +292,54 @@ export function ReportsAndExpensesPanel({
 
   const exportCsv = () => {
     const rows = [
-      ['Type', 'Date', 'Department', 'Title / Invoice', 'Category / Mode', 'Amount (INR)'],
-      ...filteredInvoices.map((i) => [
-        'Income',
-        i.visit?.visitDate || i.createdAt.slice(0, 10),
-        i.department.toUpperCase(),
-        `${i.invoiceNumber} - ${i.patient.fullName}`,
-        i.paymentMode,
-        String(i.paidAmount),
-      ]),
-      ...(deptFilter === 'all'
-        ? filteredExpenses.map((e) => [
-            'Expense',
-            e.expenseDate,
-            'CLINIC',
-            e.title,
-            e.category,
-            `-${e.amount}`,
-          ])
-        : []),
+      ['Date', 'Token / Invoice', 'Patient Name', 'Department', 'Doctor', 'Cash (INR)', 'UPI (INR)', 'Card (INR)', 'Total Paid (INR)', 'Pending (INR)'],
+      ...filteredInvoices.map((i) => {
+        const bucket = i.paidAmount > 0 ? classifyPaymentMode(i.paymentMode) : null;
+        return [
+          getInvoiceDate(i),
+          i.invoiceNumber,
+          i.patient.fullName,
+          i.department.toUpperCase(),
+          staff.find((s) => s.code === i.doctorCode)?.name || i.doctorCode,
+          bucket === 'cash' ? String(i.paidAmount) : '0',
+          bucket === 'upi' ? String(i.paidAmount) : '0',
+          bucket === 'card' ? String(i.paidAmount) : '0',
+          String(i.paidAmount),
+          String(Math.max(0, i.total - i.paidAmount)),
+        ];
+      }),
     ];
     const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `clinic-report-${deptFilter}-${range}-${today}.csv`;
+    a.download = `collection-report-${effectiveDept}-${range === 'custom' ? selectedDate : range}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-4">
-      {/* Range & Independent Department Revenue Switcher */}
+      {/* Simple Date & Range Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-[#e2e6ec]">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
-            {[
-              { id: 'today' as const, label: 'Today' },
-              { id: '7d' as const, label: '7 Days' },
-              { id: '30d' as const, label: '30 Days' },
-              { id: 'all' as const, label: 'All Time' },
-            ].map((opt) => (
+          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 flex-wrap">
+            {(
+              [
+                { id: 'today', label: 'Today' },
+                { id: 'yesterday', label: 'Yesterday' },
+                { id: '7d', label: '7 Days' },
+                { id: '30d', label: '30 Days' },
+                { id: 'all', label: 'All Time' },
+              ] as const
+            ).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
-                onClick={() => setRange(opt.id)}
-                className={`px-3 py-1 rounded-md text-xs font-bold ${
-                  range === opt.id ? 'bg-[#199fd9] text-white shadow-sm' : 'text-slate-600'
+                onClick={() => selectRange(opt.id)}
+                className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer ${
+                  range === opt.id ? 'bg-[#199fd9] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 {opt.label}
@@ -241,22 +347,35 @@ export function ReportsAndExpensesPanel({
             ))}
           </div>
 
-          {lockedDept ? (
-            <span className="inline-flex items-center px-3 py-1.5 rounded-lg bg-[#28328c] text-white text-xs font-bold">
-              {lockedDept === 'skin' ? 'Skin Department Only' : 'Dental Department Only'}
-            </span>
-          ) : (
+          <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">
+            <CalendarIcon className="h-3.5 w-3.5 text-slate-500" />
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                setSelectedDate(e.target.value);
+                setRange('custom');
+              }}
+              aria-label="Pick specific date"
+              className="text-xs font-semibold text-slate-800 bg-transparent outline-none cursor-pointer"
+            />
+          </label>
+
+          {!lockedDept && (
             <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
-              {[
-                { id: 'all' as const, label: 'Combined' },
-                { id: 'skin' as const, label: 'Skin Only' },
-                { id: 'dental' as const, label: 'Dental Only' },
-              ].map((opt) => (
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'skin', label: 'Skin' },
+                  { id: 'dental', label: 'Dental' },
+                ] as const
+              ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setDeptFilter(opt.id)}
-                  className={`px-3 py-1 rounded-md text-xs font-bold ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer ${
                     deptFilter === opt.id ? 'bg-[#28328c] text-white shadow-sm' : 'text-slate-600'
                   }`}
                 >
@@ -266,176 +385,242 @@ export function ReportsAndExpensesPanel({
             </div>
           )}
         </div>
+
         <button
           type="button"
           onClick={exportCsv}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
         >
           <Download className="h-3.5 w-3.5" /> Export CSV
         </button>
       </div>
 
-      {/* Independent Department Revenue Cards */}
-      <div className={`grid grid-cols-1 ${lockedDept ? '' : 'sm:grid-cols-2'} gap-3`}>
-        {(!lockedDept || lockedDept === 'skin') && (
-        <div
-          onClick={() => {
-            if (!lockedDept) setDeptFilter(deptFilter === 'skin' ? 'all' : 'skin');
-          }}
-          className={`${lockedDept ? '' : 'cursor-pointer'} rounded-xl border p-4 transition-all ${
-            effectiveDept === 'skin'
-              ? 'border-[#199fd9] bg-[#e8f6fd] ring-2 ring-[#199fd9]/30'
-              : 'border-[#e2e6ec] bg-white hover:border-[#199fd9]/50'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#0c5d82]">
-              Dermatology / Skin Revenue (Independent)
-            </span>
-            <span className="text-[10px] font-bold rounded-full bg-white px-2 py-0.5 border border-[#bae6fd] text-[#0c5d82]">
-              {deptTotals.skin.count} bills
-            </span>
-          </div>
-          <div className="mt-1.5 text-2xl font-extrabold font-mono-tabular text-[#0c5d82]">
-            ₹{deptTotals.skin.collected.toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-slate-600 mt-0.5">
-            Billed: ₹{deptTotals.skin.billed.toLocaleString('en-IN')} · Pending: ₹{deptTotals.skin.pending.toLocaleString('en-IN')}
-          </div>
-        </div>
-        )}
-
-        {(!lockedDept || lockedDept === 'dental') && (
-        <div
-          onClick={() => {
-            if (!lockedDept) setDeptFilter(deptFilter === 'dental' ? 'all' : 'dental');
-          }}
-          className={`${lockedDept ? '' : 'cursor-pointer'} rounded-xl border p-4 transition-all ${
-            effectiveDept === 'dental'
-              ? 'border-[#28328c] bg-indigo-50 ring-2 ring-[#28328c]/25'
-              : 'border-[#e2e6ec] bg-white hover:border-[#28328c]/40'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#28328c]">
-              Dental Care Revenue (Independent)
-            </span>
-            <span className="text-[10px] font-bold rounded-full bg-white px-2 py-0.5 border border-indigo-200 text-[#28328c]">
-              {deptTotals.dental.count} bills
-            </span>
-          </div>
-          <div className="mt-1.5 text-2xl font-extrabold font-mono-tabular text-[#28328c]">
-            ₹{deptTotals.dental.collected.toLocaleString('en-IN')}
-          </div>
-          <div className="text-[11px] text-slate-600 mt-0.5">
-            Billed: ₹{deptTotals.dental.billed.toLocaleString('en-IN')} · Pending: ₹{deptTotals.dental.pending.toLocaleString('en-IN')}
-          </div>
-        </div>
-        )}
-      </div>
-
-      {/* KPI Cards */}
+      {/* Total Collection + Cash + UPI Separated KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {[
-          {
-            label: 'Total Collected',
-            value: `₹${summary.collected.toLocaleString('en-IN')}`,
-            sub: `Billed: ₹${summary.billed.toLocaleString('en-IN')}`,
-            icon: IndianRupee,
-            tone: 'text-emerald-700 bg-emerald-50 border-emerald-200',
-          },
-          {
-            label: 'Pending Dues',
-            value: `₹${summary.pending.toLocaleString('en-IN')}`,
-            sub: `${filteredInvoices.filter((i) => i.status !== 'paid').length} unpaid/partial`,
-            icon: Wallet,
-            tone: 'text-amber-700 bg-amber-50 border-amber-200',
-          },
-          {
-            label: 'Total Expenses',
-            value: `₹${summary.totalExpenses.toLocaleString('en-IN')}`,
-            sub: `${filteredExpenses.length} entries`,
-            icon: TrendingDown,
-            tone: 'text-rose-700 bg-rose-50 border-rose-200',
-          },
-          {
-            label: 'Net Collection',
-            value: `₹${summary.net.toLocaleString('en-IN')}`,
-            sub: 'Collected − Expenses',
-            icon: TrendingUp,
-            tone: 'text-[#28328c] bg-[#e8f6fd] border-[#199fd9]/30',
-          },
-        ].map((kpi) => {
-          const Icon = kpi.icon;
-          return (
-            <div key={kpi.label} className={`rounded-xl border p-4 ${kpi.tone}`}>
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wide opacity-80">
-                  {kpi.label}
-                </span>
-                <Icon className="h-4 w-4 opacity-80" />
-              </div>
-              <div className="mt-1.5 text-xl font-extrabold font-mono-tabular">{kpi.value}</div>
-              <div className="text-[11px] opacity-75 mt-0.5">{kpi.sub}</div>
-            </div>
-          );
-        })}
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wide opacity-80">
+              Total Collection
+            </span>
+            <IndianRupee className="h-4 w-4 opacity-80" />
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold font-mono-tabular">
+            ₹{summary.collected.toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] opacity-75 mt-0.5">
+            {filteredInvoices.length} bills · Billed ₹{summary.billed.toLocaleString('en-IN')}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wide opacity-80">
+              Cash Collection
+            </span>
+            <Banknote className="h-4 w-4 opacity-80" />
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold font-mono-tabular">
+            ₹{summary.cash.toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] opacity-75 mt-0.5">
+            {summary.collected > 0 ? `${Math.round((summary.cash / summary.collected) * 100)}% of total` : 'No cash yet'}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sky-900">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wide opacity-80">
+              UPI Collection
+            </span>
+            <Smartphone className="h-4 w-4 opacity-80" />
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold font-mono-tabular">
+            ₹{summary.upi.toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] opacity-75 mt-0.5">
+            {summary.card > 0
+              ? `Card: ₹${summary.card.toLocaleString('en-IN')}`
+              : summary.collected > 0
+                ? `${Math.round((summary.upi / summary.collected) * 100)}% of total`
+                : 'No UPI yet'}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 text-slate-900">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              Pending / Expenses
+            </span>
+            <Wallet className="h-4 w-4 text-slate-400" />
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold font-mono-tabular text-amber-700">
+            ₹{summary.pending.toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5 inline-flex items-center gap-1">
+            <TrendingDown className="h-3 w-3 text-rose-500" />
+            Expenses: ₹{summary.totalExpenses.toLocaleString('en-IN')}
+          </div>
+        </div>
       </div>
 
-      {/* Breakdowns */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <div className="bg-white rounded-xl border border-[#e2e6ec] p-4">
-          <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">By Payment Mode</h4>
-          <div className="space-y-1.5 text-xs">
-            {Object.keys(summary.byMode).length === 0 ? (
-              <p className="text-slate-400">No payments in range.</p>
-            ) : (
-              Object.entries(summary.byMode).map(([mode, amt]) => (
-                <div key={mode} className="flex justify-between">
-                  <span className="font-semibold text-slate-700">{mode}</span>
-                  <span className="font-mono-tabular font-bold text-slate-900">
-                    ₹{amt.toLocaleString('en-IN')}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
+      {/* Date-Wise Collection Table (Cash vs UPI Separated) */}
+      <div className="bg-white rounded-xl border border-[#e2e6ec] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#e2e6ec] bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#28328c]">
+            Day-Wise Collection (Cash &amp; UPI)
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            Tap any date to see its patient list below
+          </span>
         </div>
-        <div className="bg-white rounded-xl border border-[#e2e6ec] p-4">
-          <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">By Department</h4>
-          <div className="space-y-1.5 text-xs">
-            <div className="flex justify-between">
-              <span className="font-semibold text-slate-700">Dermatology / Skin</span>
-              <span className="font-mono-tabular font-bold text-slate-900">
-                ₹{(summary.byDept.skin ?? 0).toLocaleString('en-IN')}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="font-semibold text-slate-700">Dental Care</span>
-              <span className="font-mono-tabular font-bold text-slate-900">
-                ₹{(summary.byDept.dental ?? 0).toLocaleString('en-IN')}
-              </span>
-            </div>
-          </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50/70 text-[11px] uppercase text-slate-500 border-b border-[#e2e6ec]">
+              <tr>
+                <th className="px-4 py-2.5 font-bold">Date</th>
+                <th className="px-3 py-2.5 font-bold text-right">Patients</th>
+                <th className="px-3 py-2.5 font-bold text-right text-amber-700">Cash</th>
+                <th className="px-3 py-2.5 font-bold text-right text-sky-700">UPI</th>
+                <th className="px-3 py-2.5 font-bold text-right">Card</th>
+                <th className="px-4 py-2.5 font-bold text-right text-emerald-700">Total</th>
+                <th className="px-4 py-2.5 font-bold text-right text-slate-500">Pending</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#e2e6ec]">
+              {dayWiseRows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-4 py-6 text-center text-slate-400">
+                    No collections recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                dayWiseRows.map((row) => {
+                  const isSelected = row.date === selectedDate;
+                  return (
+                    <tr
+                      key={row.date}
+                      onClick={() => {
+                        setSelectedDate(row.date);
+                        if (row.date === today) setRange('today');
+                        else if (row.date === yesterday) setRange('yesterday');
+                        else setRange('custom');
+                      }}
+                      className={`cursor-pointer transition-colors ${
+                        isSelected ? 'bg-[#e8f6fd]' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <td className="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap">
+                        {formatReadableDate(row.date, today, yesterday)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono-tabular text-slate-700">
+                        {row.count}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono-tabular font-semibold text-amber-800">
+                        ₹{row.cash.toLocaleString('en-IN')}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono-tabular font-semibold text-sky-800">
+                        ₹{row.upi.toLocaleString('en-IN')}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-mono-tabular text-slate-600">
+                        ₹{row.card.toLocaleString('en-IN')}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono-tabular font-extrabold text-emerald-700">
+                        ₹{row.total.toLocaleString('en-IN')}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono-tabular text-slate-500">
+                        {row.pending > 0 ? `₹${row.pending.toLocaleString('en-IN')}` : '—'}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-        <div className="bg-white rounded-xl border border-[#e2e6ec] p-4">
-          <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">By Doctor</h4>
-          <div className="space-y-1.5 text-xs">
-            {Object.keys(summary.byDoctor).length === 0 ? (
-              <p className="text-slate-400">No doctor collections in range.</p>
-            ) : (
-              Object.entries(summary.byDoctor).map(([code, amt]) => (
-                <div key={code} className="flex justify-between">
-                  <span className="font-semibold text-slate-700">
-                    {staff.find((s) => s.code === code)?.name || code}
-                  </span>
-                  <span className="font-mono-tabular font-bold text-slate-900">
-                    ₹{amt.toLocaleString('en-IN')}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
+      </div>
+
+      {/* Patient List for Selected Date (Today / Yesterday / Any Date) */}
+      <div className="bg-white rounded-xl border border-[#e2e6ec] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#e2e6ec] bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-[#28328c] inline-flex items-center gap-2">
+            <Users className="h-4 w-4 text-[#199fd9]" />
+            Patients on {formatReadableDate(selectedDate, today, yesterday)}
+          </h3>
+          <span className="text-xs font-bold text-slate-600">
+            {selectedDayPatients.length} patient{selectedDayPatients.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50/70 text-[11px] uppercase text-slate-500 border-b border-[#e2e6ec]">
+              <tr>
+                <th className="px-4 py-2.5 font-bold">Token</th>
+                <th className="px-3 py-2.5 font-bold">Patient</th>
+                <th className="px-3 py-2.5 font-bold">Doctor</th>
+                <th className="px-3 py-2.5 font-bold">Payment Mode</th>
+                <th className="px-4 py-2.5 font-bold text-right">Amount Paid</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#e2e6ec]">
+              {loadingVisits ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                    Loading patients for {selectedDate}...
+                  </td>
+                </tr>
+              ) : selectedDayPatients.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                    No patients visited on {formatReadableDate(selectedDate, today, yesterday)}.
+                  </td>
+                </tr>
+              ) : (
+                selectedDayPatients.map(({ visit, invoice }) => {
+                  const paid = invoice?.paidAmount ?? 0;
+                  const bucket = paid > 0 ? classifyPaymentMode(invoice?.paymentMode) : null;
+                  const docName =
+                    staff.find((s) => s.code === visit.doctorCode)?.name || visit.doctorCode;
+                  return (
+                    <tr key={visit.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-mono-tabular font-bold text-slate-700 whitespace-nowrap">
+                        {formatToken(visit.department, visit.tokenNumber)}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="font-bold text-slate-900">{visit.patient.fullName}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {visit.patient.age}y · {visit.patient.gender}
+                          {visit.patient.phone ? ` · ${visit.patient.phone}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">{docName}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        {bucket === 'upi' ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">
+                            UPI
+                          </span>
+                        ) : bucket === 'cash' ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                            Cash
+                          </span>
+                        ) : bucket === 'card' ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800">
+                            Card
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500">
+                            {visit.status === 'completed' ? '₹0 / Free' : 'Unpaid'}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono-tabular font-bold text-slate-900 whitespace-nowrap">
+                        ₹{paid.toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
