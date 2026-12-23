@@ -235,6 +235,8 @@ export function DoctorWorkspace({
 
   // Custom inline builders
   const [customDiagnosis, setCustomDiagnosis] = useState('');
+  const [customProcedureName, setCustomProcedureName] = useState('');
+  const [customProcedureFee, setCustomProcedureFee] = useState('');
   const [newMed, setNewMed] = useState<PrescriptionItem>({
     medicine: '',
     dosage: '',
@@ -1288,32 +1290,123 @@ export function DoctorWorkspace({
                       })}
                     </div>
                     {procedures.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-1">
+                      <div className="space-y-2 pt-1">
                         {procedures.map((proc, idx) => (
                           <div
                             key={`${proc.name}-${idx}`}
-                            className="inline-flex items-center gap-2 px-2.5 py-1 bg-slate-100 rounded-lg text-xs"
+                            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
                           >
-                            <span className="font-semibold text-slate-900">
+                            <span className="font-semibold text-slate-900 min-w-0 flex-1">
                               {proc.tooth ? `${proc.name} (#${proc.tooth})` : proc.name}
                             </span>
-                            <span className="font-mono-tabular text-slate-600">
-                              {formatInr(proc.fee)}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Remove procedure ${proc.name}`}
-                              onClick={() =>
-                                setProcedures((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              className="text-slate-400 hover:text-red-600 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[11px] font-semibold text-slate-500">₹</span>
+                              <input
+                                type="number"
+                                min={0}
+                                value={proc.fee}
+                                aria-label={`Custom fee for ${proc.name}`}
+                                onChange={(e) => {
+                                  const nextFee = Math.max(0, Math.round(Number(e.target.value) || 0));
+                                  setProcedures((prev) =>
+                                    prev.map((p, i) => (i === idx ? { ...p, fee: nextFee } : p)),
+                                  );
+                                }}
+                                className="w-24 min-h-[34px] px-2.5 py-1 bg-white border border-slate-300 rounded-lg font-mono-tabular font-bold text-slate-900 text-right"
+                              />
+                              <button
+                                type="button"
+                                aria-label={`Remove procedure ${proc.name}`}
+                                onClick={() =>
+                                  setProcedures((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
                     )}
+
+                    {/* Add Custom Procedure with Custom Amount */}
+                    <div className="flex flex-wrap sm:flex-nowrap gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={customProcedureName}
+                        onChange={(e) => setCustomProcedureName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (!customProcedureName.trim()) return;
+                            const toothLabel =
+                              isDental && activeToothFromChart ? activeToothFromChart : undefined;
+                            setProcedures((prev) => [
+                              ...prev,
+                              {
+                                name: customProcedureName.trim(),
+                                fee: Math.max(0, Math.round(Number(customProcedureFee) || 0)),
+                                ...(toothLabel ? { tooth: toothLabel } : {}),
+                              },
+                            ]);
+                            setCustomProcedureName('');
+                            setCustomProcedureFee('');
+                          }
+                        }}
+                        placeholder="Add custom procedure..."
+                        aria-label="Custom procedure name"
+                        className="flex-1 min-w-[160px] min-h-[38px] px-3 py-1.5 text-xs border border-slate-200 rounded-xl"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={customProcedureFee}
+                        onChange={(e) => setCustomProcedureFee(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            if (!customProcedureName.trim()) return;
+                            const toothLabel =
+                              isDental && activeToothFromChart ? activeToothFromChart : undefined;
+                            setProcedures((prev) => [
+                              ...prev,
+                              {
+                                name: customProcedureName.trim(),
+                                fee: Math.max(0, Math.round(Number(customProcedureFee) || 0)),
+                                ...(toothLabel ? { tooth: toothLabel } : {}),
+                              },
+                            ]);
+                            setCustomProcedureName('');
+                            setCustomProcedureFee('');
+                          }
+                        }}
+                        placeholder="Amount ₹"
+                        aria-label="Custom procedure amount"
+                        className="w-28 min-h-[38px] px-3 py-1.5 text-xs border border-slate-200 rounded-xl font-mono-tabular"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!customProcedureName.trim()) return;
+                          const toothLabel =
+                            isDental && activeToothFromChart ? activeToothFromChart : undefined;
+                          setProcedures((prev) => [
+                            ...prev,
+                            {
+                              name: customProcedureName.trim(),
+                              fee: Math.max(0, Math.round(Number(customProcedureFee) || 0)),
+                              ...(toothLabel ? { tooth: toothLabel } : {}),
+                            },
+                          ]);
+                          setCustomProcedureName('');
+                          setCustomProcedureFee('');
+                        }}
+                        className="min-h-[38px] px-3.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer shrink-0"
+                      >
+                        + Add
+                      </button>
+                    </div>
                   </div>
                 </div>
 
