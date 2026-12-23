@@ -1672,7 +1672,7 @@ export function DoctorWorkspace({
                     </div>
 
                     {paymentMode === 'UPI' && showUpiQr && collectedAmountNum > 0 && (
-                      <div className="max-w-xs">
+                      <div className="max-w-xs mx-auto sm:mx-0">
                         <UpiQrCard
                           amount={collectedAmountNum}
                           doctorCode={staff.code}
@@ -1762,12 +1762,12 @@ export function DoctorWorkspace({
                         </button>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           disabled={saving}
                           onClick={() => void handleCompleteAndCollect()}
-                          className="tap-chip min-h-[44px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                          className="tap-chip w-full sm:w-auto justify-center min-h-[48px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm sm:text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                         >
                           <IndianRupee className="w-4 h-4" aria-hidden="true" />
                           {saving

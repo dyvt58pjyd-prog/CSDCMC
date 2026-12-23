@@ -513,7 +513,58 @@ export function ReportsAndExpensesPanel({
             Tap any date to see its patient list below
           </span>
         </div>
-        <div className="overflow-x-auto">
+        {/* Mobile Card View for Day-Wise Collection */}
+        <div className="md:hidden divide-y divide-[#e2e6ec]">
+          {dayWiseRows.length === 0 ? (
+            <p className="px-4 py-6 text-center text-xs text-slate-400">
+              No collections recorded yet.
+            </p>
+          ) : (
+            dayWiseRows.map((row) => {
+              const isSelected = row.date === selectedDate;
+              return (
+                <button
+                  key={row.date}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(row.date);
+                    if (row.date === today) setRange('today');
+                    else if (row.date === yesterday) setRange('yesterday');
+                    else setRange('custom');
+                  }}
+                  className={`w-full text-left p-3.5 space-y-2 transition-colors cursor-pointer ${
+                    isSelected ? 'bg-[#e8f6fd]' : 'bg-white active:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-slate-900">
+                      {formatReadableDate(row.date, today, yesterday)}
+                    </span>
+                    <span className="text-sm font-extrabold font-mono-tabular text-emerald-700">
+                      ₹{row.total.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                    <span className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-800 font-mono-tabular">
+                      Cash ₹{row.cash.toLocaleString('en-IN')}
+                    </span>
+                    <span className="rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-sky-800 font-mono-tabular">
+                      UPI ₹{row.upi.toLocaleString('en-IN')}
+                    </span>
+                    {row.card > 0 && (
+                      <span className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-indigo-800 font-mono-tabular">
+                        Card ₹{row.card.toLocaleString('en-IN')}
+                      </span>
+                    )}
+                    <span className="text-slate-500 ml-auto">{row.count} bills</span>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+        {/* Desktop Table View for Day-Wise Collection */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50/70 text-[11px] uppercase text-slate-500 border-b border-[#e2e6ec]">
               <tr>
@@ -608,7 +659,112 @@ export function ReportsAndExpensesPanel({
             {modeError}
           </div>
         )}
-        <div className="overflow-x-auto">
+        {/* Mobile Card View for Date-Wise Patient List */}
+        <div className="md:hidden divide-y divide-[#e2e6ec]">
+          {loadingVisits ? (
+            <p className="px-4 py-6 text-center text-xs text-slate-400">
+              Loading patients for {selectedDate}...
+            </p>
+          ) : selectedDayPatients.length === 0 ? (
+            <p className="px-4 py-6 text-center text-xs text-slate-400">
+              {patientSearch.trim()
+                ? `No patients match "${patientSearch.trim()}" on ${formatReadableDate(selectedDate, today, yesterday)}.`
+                : `No patients visited on ${formatReadableDate(selectedDate, today, yesterday)}.`}
+            </p>
+          ) : (
+            selectedDayPatients.map(({ visit, invoice }) => {
+              const paid = invoice?.paidAmount ?? 0;
+              const bucket = paid > 0 ? classifyPaymentMode(invoice?.paymentMode) : null;
+              const currentModeLabel: 'Cash' | 'UPI' | 'Card' =
+                bucket === 'upi' ? 'UPI' : bucket === 'card' ? 'Card' : 'Cash';
+              const docName =
+                staff.find((s) => s.code === visit.doctorCode)?.name || visit.doctorCode;
+              return (
+                <div key={visit.id} className="p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 truncate">
+                        <span className="font-mono-tabular text-[#28328c] mr-1.5">
+                          {formatToken(visit.department, visit.tokenNumber)}
+                        </span>
+                        {visit.patient.fullName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {docName} · {visit.patient.age}y / {visit.patient.gender}
+                        {visit.patient.phone ? ` · ${visit.patient.phone}` : ''}
+                      </div>
+                    </div>
+                    <span className="text-sm font-extrabold font-mono-tabular text-slate-900 shrink-0">
+                      ₹{paid.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {invoice && paid > 0 && onUpdatePaymentMode ? (
+                      <select
+                        aria-label={`Change payment mode for ${visit.patient.fullName}`}
+                        value={currentModeLabel}
+                        disabled={updatingModeId === invoice.id}
+                        onChange={(e) =>
+                          void handleModeChange(
+                            invoice,
+                            e.target.value as 'Cash' | 'UPI' | 'Card',
+                          )
+                        }
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-bold outline-none ${
+                          currentModeLabel === 'UPI'
+                            ? 'bg-sky-100 border-sky-300 text-sky-900'
+                            : currentModeLabel === 'Cash'
+                              ? 'bg-amber-100 border-amber-300 text-amber-900'
+                              : 'bg-indigo-100 border-indigo-300 text-indigo-900'
+                        }`}
+                      >
+                        <option value="UPI">UPI</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Card">Card</option>
+                      </select>
+                    ) : (
+                      <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                        {bucket === 'upi'
+                          ? 'UPI'
+                          : bucket === 'cash'
+                            ? 'Cash'
+                            : bucket === 'card'
+                              ? 'Card'
+                              : visit.status === 'completed'
+                                ? '₹0 / Free'
+                                : 'Unpaid'}
+                      </span>
+                    )}
+                    <div className="flex items-center gap-1.5">
+                      {onOpenPrintRx && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenPrintRx(visit)}
+                          className="min-h-[36px] px-3 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Rx
+                        </button>
+                      )}
+                      {onOpenPrintReceipt && invoice && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenPrintReceipt(visit, invoice)}
+                          className="min-h-[36px] px-3 rounded-lg bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Receipt className="w-3.5 h-3.5" />
+                          Receipt
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+        {/* Desktop Table View for Date-Wise Patient List */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50/70 text-[11px] uppercase text-slate-500 border-b border-[#e2e6ec]">
               <tr>

@@ -1096,8 +1096,8 @@ export default function App() {
   return (
     <div className="min-h-[100dvh] bg-[#f0f2f5] flex flex-col">
       {/* Practo Ray Top Utility Bar */}
-      <header className="bg-[#28328c] text-white px-3 sm:px-5 h-14 flex items-center sticky top-0 z-30 shadow-sm">
-        <div className="w-full flex items-center justify-between gap-3">
+      <header className="bg-[#28328c] text-white px-3 sm:px-5 pt-[env(safe-area-inset-top)] sticky top-0 z-30 shadow-sm">
+        <div className="w-full h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
