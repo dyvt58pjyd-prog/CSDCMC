@@ -279,6 +279,7 @@ export function DoctorWorkspace({
   const [paidAmountInput, setPaidAmountInput] = useState('');
   const [showPayOptions, setShowPayOptions] = useState(false);
   const [showUpiQr, setShowUpiQr] = useState(false);
+  const [showRxSection, setShowRxSection] = useState(false);
   const [lastCollected, setLastCollected] = useState<{
     visit: VisitRecord;
     invoice: InvoiceRecord;
@@ -340,6 +341,7 @@ export function DoctorWorkspace({
     setPaidAmountInput('');
     setShowPayOptions(false);
     setShowUpiQr(false);
+    setShowRxSection((selectedVisit.prescriptions?.length ?? 0) > 0);
 
     let cancelled = false;
     void onFetchPatientHistory(selectedVisit.patientId).then((rec) => {
@@ -1315,14 +1317,26 @@ export function DoctorWorkspace({
                   </div>
                 </div>
 
-                {/* Rx Prescribing + Care Sheet + Follow-Up */}
+                {/* Optional Rx Prescribing + Follow-Up + Direct Payment */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900">
-                      Prescriptions (Rx)
-                    </span>
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-slate-900 block">
+                        Prescription (Rx)
+                        {prescriptions.length > 0 && (
+                          <span className="ml-1.5 rounded-full bg-indigo-100 text-[#28328c] px-2 py-0.5 text-[10px] font-extrabold">
+                            {prescriptions.length}
+                          </span>
+                        )}
+                      </span>
+                      {!showRxSection && (
+                        <span className="text-[11px] text-slate-500">
+                          Skipped (using paper pad). Tap button to give digital Rx.
+                        </span>
+                      )}
+                    </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {lastPrescriptionVisit && (
+                      {showRxSection && lastPrescriptionVisit && (
                         <button
                           type="button"
                           onClick={() => applyPastPrescription(lastPrescriptionVisit)}
@@ -1330,20 +1344,35 @@ export function DoctorWorkspace({
                           title={`Copy medicines from ${lastPrescriptionVisit.visitDate} prescription`}
                         >
                           <History className="w-3.5 h-3.5" aria-hidden="true" />
-                          Use Last Prescription ({lastPrescriptionVisit.visitDate})
+                          Use Last Rx ({lastPrescriptionVisit.visitDate})
+                        </button>
+                      )}
+                      {showRxSection && (
+                        <button
+                          type="button"
+                          onClick={() => void handleGenerateAiCareSheet()}
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
+                          AI Care Sheet
                         </button>
                       )}
                       <button
                         type="button"
-                        onClick={() => void handleGenerateAiCareSheet()}
-                        className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        onClick={() => setShowRxSection((v) => !v)}
+                        className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                          showRxSection
+                            ? 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                            : 'bg-[#28328c] text-white border-[#28328c] hover:bg-[#1d256b]'
+                        }`}
                       >
-                        <Sparkles className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
-                        AI Care Sheet
+                        {showRxSection ? 'No Rx / Hide' : '+ Give Prescription (Rx)'}
                       </button>
                     </div>
                   </div>
 
+                  {showRxSection && (
+                  <>
                   {prescriptions.length > 0 && (
                     <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
                       {prescriptions.map((rx, idx) => (
@@ -1460,6 +1489,8 @@ export function DoctorWorkspace({
                       />
                     </div>
                   </div>
+                  </>
+                  )}
 
                   {/* Next Follow-Up Scheduler */}
                   <div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
