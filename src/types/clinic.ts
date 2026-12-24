@@ -17,6 +17,7 @@ export interface StaffProfile {
   role: StaffRole;
   defaultFee: number;
   isActive: boolean;
+  photoUrl?: string;
 }
 
 export interface PatientRecord {

@@ -102,7 +102,7 @@ interface SuperAdminWorkspaceProps {
   onNavigatePage?: (page: AdminPage) => void;
   onUpdateStaff: (
     code: string,
-    payload: { newPin?: string; defaultFee?: number; isActive?: boolean },
+    payload: { newPin?: string; defaultFee?: number; isActive?: boolean; photoUrl?: string },
   ) => Promise<void>;
   onUpdatePatient: (
     id: number,
@@ -507,6 +507,45 @@ export function SuperAdminWorkspace({
       dentalVisits: visits.filter((v) => v.department === 'dental').length,
     };
   }, [invoices, visits]);
+
+  const handleStaffPhotoUpload = async (
+    member: StaffProfile,
+    file: File | undefined,
+  ) => {
+    if (!file) return;
+    setSavingCode(member.code);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const img = new Image();
+        const reader = new FileReader();
+        reader.onload = () => {
+          img.onload = () => {
+            const size = 240;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('Canvas unsupported'));
+              return;
+            }
+            const minDim = Math.min(img.width, img.height);
+            const sx = (img.width - minDim) / 2;
+            const sy = (img.height - minDim) / 2;
+            ctx.drawImage(img, sx, sy, minDim, minDim, 0, 0, size, size);
+            resolve(canvas.toDataURL('image/jpeg', 0.85));
+          };
+          img.onerror = () => reject(new Error('Invalid image file'));
+          img.src = String(reader.result);
+        };
+        reader.onerror = () => reject(new Error('Could not read file'));
+        reader.readAsDataURL(file);
+      });
+      await onUpdateStaff(member.code, { photoUrl: dataUrl });
+    } finally {
+      setSavingCode(null);
+    }
+  };
 
   const handleSaveStaff = async (member: StaffProfile) => {
     setSavingCode(member.code);
@@ -1252,8 +1291,36 @@ export function SuperAdminWorkspace({
                 {staffList.map((member) => (
                   <tr key={member.code}>
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900">{member.name}</div>
-                      <div className="text-slate-500">{member.credentials}</div>
+                      <div className="flex items-center gap-3">
+                        {member.photoUrl ? (
+                          <img
+                            src={member.photoUrl}
+                            alt={member.name}
+                            className="w-10 h-10 rounded-full object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-xs font-bold shrink-0">
+                            {member.name.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div>
+                          <div className="font-semibold text-slate-900">{member.name}</div>
+                          <div className="text-slate-500">{member.credentials}</div>
+                          <label className="inline-block mt-1 text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer">
+                            {member.photoUrl ? 'Change Photo' : 'Upload Photo'}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                void handleStaffPhotoUpload(member, f);
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 px-4 capitalize text-slate-700">{member.department}</td>
                     <td className="py-3 px-4">

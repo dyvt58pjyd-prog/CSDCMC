@@ -307,7 +307,17 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
   app.get('/api/staff/profiles', async (_req: Request, res: Response) => {
     try {
       await ensureClinicSeeded();
-      const staff = await listPublicStaffProfiles();
+      const [staff, settings] = await Promise.all([
+        listPublicStaffProfiles(),
+        getClinicSettings(),
+      ]);
+      let photoMap: Record<string, string> = {};
+      try {
+        const raw = settings['doctorPhotos'];
+        if (raw) photoMap = JSON.parse(raw) as Record<string, string>;
+      } catch {
+        photoMap = {};
+      }
       res.json({
         clinic: {
           name: 'Chaudhari Skin and Dental Care Multispeciality Clinic',
@@ -315,7 +325,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           today: getTodayYmd(),
           supportsWs,
         },
-        staff,
+        staff: staff.map((s) => ({
+          ...s,
+          ...(photoMap[s.code] ? { photoUrl: photoMap[s.code] } : {}),
+        })),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to load staff profiles';
@@ -548,10 +561,11 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
         const targetCode = String(req.params['code'] || '');
-        const { newPin, defaultFee, isActive } = req.body as {
+        const { newPin, defaultFee, isActive, photoUrl } = req.body as {
           newPin?: string;
           defaultFee?: number;
           isActive?: boolean;
+          photoUrl?: string;
         };
 
         const updates: {
@@ -574,6 +588,29 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           updates.isActive = isActive;
         }
 
+        if (typeof photoUrl === 'string') {
+          const trimmedPhoto = photoUrl.trim();
+          if (trimmedPhoto.length > 700_000) {
+            res.status(400).json({ error: 'Photo is too large. Please use a smaller image.' });
+            return;
+          }
+          const settings = await getClinicSettings();
+          let photoMap: Record<string, string> = {};
+          try {
+            if (settings['doctorPhotos']) {
+              photoMap = JSON.parse(settings['doctorPhotos']) as Record<string, string>;
+            }
+          } catch {
+            photoMap = {};
+          }
+          if (trimmedPhoto) {
+            photoMap[targetCode] = trimmedPhoto;
+          } else {
+            delete photoMap[targetCode];
+          }
+          await saveClinicSettings({ doctorPhotos: JSON.stringify(photoMap) });
+        }
+
         const updated = await updateStaffProfile(targetCode, updates);
         if (!updated) {
           res.status(404).json({ error: 'Staff profile not found.' });
@@ -592,7 +629,12 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           targetCode,
           `Updated ${updated.name} (${targetCode}): ${staffChanges.join(', ') || 'no changes'}.`,
         );
-        res.json({ staff: updated });
+        res.json({
+          staff: {
+            ...updated,
+            ...(typeof photoUrl === 'string' ? { photoUrl: photoUrl.trim() } : {}),
+          },
+        });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to update staff profile';
         res.status(500).json({ error: message });
