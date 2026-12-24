@@ -1627,10 +1627,37 @@ export function DoctorWorkspace({
                           Use Last Rx ({lastPrescriptionVisit.visitDate})
                         </button>
                       )}
-                      {/* Uploaded Paper Prescriptions (always accessible) */}
-                  <PrescriptionUploadsBox patientId={selectedVisit.patientId} />
-
-                  {showRxSection && (
+                      {diagnosisChips.some((t) => (t.payload?.items?.length ?? 0) > 0) && (
+                        <select
+                          aria-label="Apply Rx template"
+                          defaultValue=""
+                          onChange={(e) => {
+                            const id = Number(e.target.value);
+                            if (!id) return;
+                            const tpl = diagnosisChips.find((t) => t.id === id);
+                            if (tpl) {
+                              if (!diagnosis.includes(tpl.title)) {
+                                handleToggleDiagnosisChip(tpl);
+                              } else if (tpl.payload?.items?.length) {
+                                setPrescriptions((prev) => applyRxBundle(prev, tpl.payload.items!));
+                                setShowRxSection(true);
+                              }
+                            }
+                            e.target.value = '';
+                          }}
+                          className="min-h-[34px] px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 text-xs font-semibold cursor-pointer"
+                        >
+                          <option value="">Apply Rx Template...</option>
+                          {diagnosisChips
+                            .filter((t) => (t.payload?.items?.length ?? 0) > 0)
+                            .map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.title} ({t.payload.items!.length} meds)
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                      {showRxSection && (
                         <button
                           type="button"
                           onClick={() => void handleGenerateAiCareSheet()}
@@ -1653,6 +1680,9 @@ export function DoctorWorkspace({
                       </button>
                     </div>
                   </div>
+
+                  {/* Uploaded Paper Prescriptions (always accessible) */}
+                  <PrescriptionUploadsBox patientId={selectedVisit.patientId} />
 
                   {/* Uploaded Paper Prescriptions (always accessible) */}
                   <PrescriptionUploadsBox patientId={selectedVisit.patientId} />

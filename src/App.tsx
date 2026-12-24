@@ -42,6 +42,7 @@ import { ClinicLogo } from './components/ClinicLogo.tsx';
 import { StaffLoginGate } from './components/StaffLoginGate.tsx';
 import { ClinicProfilesModal } from './components/ClinicProfilesModal.tsx';
 import { CertificatesModal } from './components/CertificatesModal.tsx';
+import { CustomTemplateModal } from './components/CustomTemplateModal.tsx';
 import { DoctorSelfDeskPanel } from './components/DoctorSelfDeskPanel.tsx';
 import { PractoCalendar } from './components/PractoCalendar.tsx';
 import { PractoDashboard } from './components/PractoDashboard.tsx';
@@ -177,6 +178,7 @@ export default function App() {
   activeProfileIdRef.current = activeProfileId;
   const [showProfilesModal, setShowProfilesModal] = useState(false);
   const [showCertificatesModal, setShowCertificatesModal] = useState(false);
+  const [showDashboardTemplatesModal, setShowDashboardTemplatesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
   const [focusDoctorVisitId, setFocusDoctorVisitId] = useState<number | null>(null);
   const [externalEditVisit, setExternalEditVisit] = useState<VisitRecord | null>(null);
@@ -1395,6 +1397,11 @@ export default function App() {
             onOpenDoctorDesk={
               activeStaff.role === 'doctor' ? (tab) => setDoctorDeskTab(tab) : undefined
             }
+            onOpenCustomTemplates={
+              activeStaff.role === 'doctor' || activeStaff.role === 'super_admin'
+                ? () => setShowDashboardTemplatesModal(true)
+                : undefined
+            }
             onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
           />
         )}
@@ -2022,6 +2029,28 @@ export default function App() {
             onClose={() => setPrintState(null)}
           />
         </Suspense>
+      )}
+      {showDashboardTemplatesModal && (
+        <CustomTemplateModal
+          open={showDashboardTemplatesModal}
+          onClose={() => setShowDashboardTemplatesModal(false)}
+          department={activeStaff.department === 'dental' ? 'dental' : 'skin'}
+          doctorCode={activeStaff.code}
+          existingTemplates={clinicData.templates}
+          staffFetch={staffFetch}
+          onTemplateCreated={(tpl) =>
+            setClinicData((prev) =>
+              prev ? { ...prev, templates: [...prev.templates, tpl] } : prev,
+            )
+          }
+          onTemplateDeleted={(id) =>
+            setClinicData((prev) =>
+              prev
+                ? { ...prev, templates: prev.templates.filter((t) => t.id !== id) }
+                : prev,
+            )
+          }
+        />
       )}
     </div>
   );

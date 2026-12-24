@@ -46,6 +46,7 @@ interface PractoDashboardProps {
   onOpenProfiles: () => void;
   onOpenCertificates?: () => void;
   onOpenDoctorDesk?: (tab: 'register' | 'billing') => void;
+  onOpenCustomTemplates?: () => void;
   onOpenPrintRx: (visit: VisitRecord) => void;
 }
 
@@ -61,6 +62,7 @@ export function PractoDashboard({
   onOpenProfiles,
   onOpenCertificates,
   onOpenDoctorDesk,
+  onOpenCustomTemplates,
   onOpenPrintRx,
 }: PractoDashboardProps) {
   const today = getTodayYmd();
@@ -170,6 +172,17 @@ export function PractoDashboard({
             icon: IndianRupee,
             color: 'bg-emerald-50 text-emerald-700 border-emerald-200',
             onClick: () => onOpenDoctorDesk('billing'),
+          },
+        ]
+      : []),
+    ...(onOpenCustomTemplates
+      ? [
+          {
+            label: 'Custom Templates',
+            sub: 'Dx + Rx presets',
+            icon: Sparkles,
+            color: 'bg-amber-50 text-amber-700 border-amber-200',
+            onClick: onOpenCustomTemplates,
           },
         ]
       : []),

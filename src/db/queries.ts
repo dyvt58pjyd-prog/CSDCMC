@@ -412,15 +412,12 @@ export async function createVisitCheckIn(input: {
 }) {
   try {
     const today = getTodayYmd();
-    let nextToken = 0;
-    if (!input.directExamine) {
-      const maxTokenRes = await db
-        .select({ maxTok: sql<number>`coalesce(max(${visits.tokenNumber}), 0)` })
-        .from(visits)
-        .where(and(eq(visits.visitDate, today), eq(visits.department, input.department)));
+    const maxTokenRes = await db
+      .select({ maxTok: sql<number>`coalesce(max(${visits.tokenNumber}), 0)` })
+      .from(visits)
+      .where(and(eq(visits.visitDate, today), eq(visits.department, input.department)));
 
-      nextToken = Number(maxTokenRes[0]?.maxTok ?? 0) + 1;
-    }
+    const nextToken = Number(maxTokenRes[0]?.maxTok ?? 0) + 1;
 
     const inserted = await db
       .insert(visits)

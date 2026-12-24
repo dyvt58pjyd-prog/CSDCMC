@@ -126,7 +126,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
   const app = express();
   app.use(express.json({ limit: '12mb' }));
 
-  const broadcastEvent = options.broadcastEvent ?? (() => {});
+  const broadcastEvent = options.broadcastEvent ?? (() => { });
   const supportsWs = Boolean(options.supportsWs);
 
   const DEFAULT_TV_NOTICE_EN =
@@ -268,9 +268,9 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           : !outcome.configured
             ? `WhatsApp auto-send skipped for ${visitRecord.patient.fullName}: WhatsApp Business Cloud API credentials not configured.`
             : `WhatsApp delivery partial/failed (${sentCount}/2 sent) to ${outcome.phone} for ${visitRecord.patient.fullName}: ${outcome.results
-                .filter((r) => r.status !== 'sent')
-                .map((r) => `${r.docType}: ${r.errorMessage}`)
-                .join('; ')}`;
+              .filter((r) => r.status !== 'sent')
+              .map((r) => `${r.docType}: ${r.errorMessage}`)
+              .join('; ')}`;
 
       await logAudit(staff, 'whatsapp', 'invoice', invoiceRecord.id, summary);
 
@@ -470,7 +470,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         const activeProfileId = await resolveRequestProfileId(req);
         const doctorDept =
           req.staff?.role === 'doctor' &&
-          (req.staff.department === 'skin' || req.staff.department === 'dental')
+            (req.staff.department === 'skin' || req.staff.department === 'dental')
             ? req.staff.department
             : undefined;
 
@@ -610,7 +610,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           : undefined;
       const enforcedDept =
         req.staff?.role === 'doctor' &&
-        (req.staff.department === 'skin' || req.staff.department === 'dental')
+          (req.staff.department === 'skin' || req.staff.department === 'dental')
           ? req.staff.department
           : queryDept;
       const activeProfileId = await resolveRequestProfileId(req);
@@ -644,7 +644,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             : undefined;
         const enforcedDept =
           req.staff?.role === 'doctor' &&
-          (req.staff.department === 'skin' || req.staff.department === 'dental')
+            (req.staff.department === 'skin' || req.staff.department === 'dental')
             ? req.staff.department
             : queryDept;
         const record = await getPatientFullRecord(patientId, enforcedDept);
@@ -791,7 +791,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       const scopedIds = activeProfileId ? await getProfileScopedIds(activeProfileId) : null;
       const doctorDept =
         req.staff?.role === 'doctor' &&
-        (req.staff.department === 'skin' || req.staff.department === 'dental')
+          (req.staff.department === 'skin' || req.staff.department === 'dental')
           ? req.staff.department
           : undefined;
       const filtered = rows.filter((v) => {
@@ -885,7 +885,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           'visit',
           visit.id,
           directExamine
-            ? `Direct examination started for ${visit.patient.fullName} (no token, ${visit.doctorCode}, fee ₹${visit.consultationFee}).`
+            ? `Consultation started for ${visit.patient.fullName} (Token ${formatToken(visit.department, visit.tokenNumber)}, ${visit.doctorCode}, fee ₹${visit.consultationFee}).`
             : `Checked in token ${formatToken(visit.department, visit.tokenNumber)} for ${visit.patient.fullName} (${visit.doctorCode}, fee ₹${visit.consultationFee}).`,
         );
         res.status(201).json({ visit });
@@ -1677,7 +1677,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         const message = error instanceof Error ? error.message : 'Failed to delete template';
         res.status(500).json({ error: message });
       }
-    },
+      },
   );
 
   // Real-Time Cabin Call & Desk Intercom Commands
@@ -2320,8 +2320,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         'call',
         'visit',
         call.tokenLabel,
-        `Called token ${call.tokenLabel}${body.patientName ? ` (${body.patientName})` : ''} on TV for Cabin ${cabinNumber}${
-          doctor ? ` (${doctor.name})` : ''
+        `Called token ${call.tokenLabel}${body.patientName ? ` (${body.patientName})` : ''} on TV for Cabin ${cabinNumber}${doctor ? ` (${doctor.name})` : ''
         }.`,
       );
       res.status(201).json({ call });
@@ -2452,13 +2451,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       res.status(201).json({
         appointment: created
           ? {
-              id: created.id,
-              department: created.department,
-              doctorCode: created.doctorCode,
-              appointmentDate: created.appointmentDate,
-              timeSlot: created.timeSlot,
-              status: created.status,
-            }
+            id: created.id,
+            department: created.department,
+            doctorCode: created.doctorCode,
+            appointmentDate: created.appointmentDate,
+            timeSlot: created.timeSlot,
+            status: created.status,
+          }
           : null,
         patient: { fullName: patient.fullName, uhid: patient.uhid },
       });
