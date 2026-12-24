@@ -1221,11 +1221,37 @@ export function SuperAdminWorkspace({
             {staffList.map((member) => (
               <div key={member.code} className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900">
-                      {member.name}
+                  <div className="flex items-center gap-3 min-w-0">
+                    {member.photoUrl ? (
+                      <img
+                        src={member.photoUrl}
+                        alt={member.name}
+                        className="w-11 h-11 rounded-full object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center text-xs font-bold shrink-0">
+                        {member.name.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-slate-900 truncate">
+                        {member.name}
+                      </div>
+                      <div className="text-xs text-slate-500 truncate">{member.credentials}</div>
+                      <label className="inline-block mt-1 text-[11px] font-semibold text-teal-700 hover:underline cursor-pointer">
+                        {member.photoUrl ? 'Change Photo' : 'Upload Photo'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            void handleStaffPhotoUpload(member, f);
+                          }}
+                        />
+                      </label>
                     </div>
-                    <div className="text-xs text-slate-500">{member.credentials}</div>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[11px] font-semibold text-slate-700 capitalize shrink-0">
                     {member.department}

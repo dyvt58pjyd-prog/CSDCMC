@@ -175,54 +175,55 @@ export function StaffLoginGate({
         </div>
         <a
           href="/book"
-          className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#199fd9] text-[#199fd9] hover:bg-[#e8f6fd] text-xs font-bold shrink-0"
+          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg border border-[#199fd9] text-[#199fd9] hover:bg-[#e8f6fd] text-[11px] sm:text-xs font-bold shrink-0"
         >
           <Calendar className="w-3.5 h-3.5" />
-          Patient Booking Page
+          <span className="hidden sm:inline">Patient Booking Page</span>
+          <span className="sm:hidden">Book</span>
         </a>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 gap-5">
+      <main className="flex-1 flex flex-col items-center justify-start sm:justify-center p-3 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] gap-3.5 sm:gap-5">
         {/* Big Clinic Banner */}
-        <div className="w-full max-w-5xl rounded-2xl bg-gradient-to-r from-[#1f2978] via-[#28328c] to-[#0f6c8a] text-white px-6 py-6 sm:px-8 sm:py-7 shadow-lg relative overflow-hidden">
-          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-[11px] font-bold uppercase tracking-wider">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#5ccbf7]" />
+        <div className="w-full max-w-5xl rounded-2xl bg-gradient-to-r from-[#1f2978] via-[#28328c] to-[#0f6c8a] text-white px-4 py-4 sm:px-8 sm:py-7 shadow-lg relative overflow-hidden">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 sm:gap-5">
+            <div className="space-y-1.5 sm:space-y-2">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5 sm:px-3 sm:py-1 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider">
+                <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#5ccbf7]" />
                 Staff Portal · Khamgaon
               </div>
-              <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight">
+              <h1 className="text-[22px] sm:text-4xl font-black tracking-tight leading-snug sm:leading-tight">
                 Chaudhari Skin and Dental Care
-                <span className="block text-lg sm:text-2xl font-bold text-[#7dd3fc] mt-0.5">
+                <span className="block text-sm sm:text-2xl font-bold text-[#7dd3fc] mt-0.5">
                   Multispeciality Clinic, Khamgaon
                 </span>
               </h1>
             </div>
 
             {/* Skin & Dental Related Icons Showcase */}
-            <div className="grid grid-cols-2 gap-3 shrink-0">
-              <div className="rounded-xl bg-white/10 border border-white/20 px-4 py-3 flex items-center gap-3 backdrop-blur-xs">
-                <div className="w-10 h-10 rounded-full bg-teal-400/25 border border-teal-300/40 flex items-center justify-center text-teal-200 shrink-0">
-                  <Sparkles className="w-5 h-5" />
+            <div className="grid grid-cols-2 gap-2 sm:gap-3 shrink-0">
+              <div className="rounded-xl bg-white/10 border border-white/20 px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-2 sm:gap-3 backdrop-blur-xs">
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-teal-400/25 border border-teal-300/40 flex items-center justify-center text-teal-200 shrink-0">
+                  <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                <div>
-                  <div className="text-xs font-extrabold text-white flex items-center gap-1">
+                <div className="min-w-0">
+                  <div className="text-[11px] sm:text-xs font-extrabold text-white flex items-center gap-1">
                     Skin Care
-                    <Droplets className="w-3 h-3 text-teal-200" />
-                    <Sun className="w-3 h-3 text-amber-200" />
+                    <Droplets className="w-3 h-3 text-teal-200 hidden sm:inline" />
+                    <Sun className="w-3 h-3 text-amber-200 hidden sm:inline" />
                   </div>
-                  <div className="text-[10px] text-white/80">Dermatology &amp; Lasers</div>
+                  <div className="text-[10px] text-white/80 truncate">Dermatology</div>
                 </div>
               </div>
 
-              <div className="rounded-xl bg-white/10 border border-white/20 px-4 py-3 flex items-center gap-3 backdrop-blur-xs">
-                <div className="w-10 h-10 rounded-full bg-sky-400/25 border border-sky-300/40 flex items-center justify-center text-sky-200 shrink-0">
-                  <ToothIcon className="w-5 h-5" />
+              <div className="rounded-xl bg-white/10 border border-white/20 px-2.5 py-2 sm:px-4 sm:py-3 flex items-center gap-2 sm:gap-3 backdrop-blur-xs">
+                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-sky-400/25 border border-sky-300/40 flex items-center justify-center text-sky-200 shrink-0">
+                  <ToothIcon className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                <div>
-                  <div className="text-xs font-extrabold text-white">Dental Care</div>
-                  <div className="text-[10px] text-white/80">Implants, RCT &amp; Smile</div>
+                <div className="min-w-0">
+                  <div className="text-[11px] sm:text-xs font-extrabold text-white">Dental Care</div>
+                  <div className="text-[10px] text-white/80 truncate">Implants &amp; RCT</div>
                 </div>
               </div>
             </div>
@@ -230,7 +231,7 @@ export function StaffLoginGate({
         </div>
 
         {/* Sign-In Card */}
-        <div className="w-full max-w-5xl bg-white rounded-2xl border border-[#e2e6ec] shadow-sm p-5 sm:p-8">
+        <div className="w-full max-w-5xl bg-white rounded-2xl border border-[#e2e6ec] shadow-sm p-4 sm:p-8">
           {!selectedStaff ? (
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -256,7 +257,7 @@ export function StaffLoginGate({
                       <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
                         Doctors
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                         {doctorProfiles.map((doc) => {
                           const isDental = doc.department === 'dental';
                           return (
@@ -268,35 +269,39 @@ export function StaffLoginGate({
                                 setPin('');
                                 setError('');
                               }}
-                              className={`group rounded-2xl border p-5 flex flex-col items-center text-center gap-3 transition-all cursor-pointer ${
+                              className={`group rounded-2xl border p-3.5 sm:p-5 flex flex-row sm:flex-col items-center text-left sm:text-center gap-3.5 sm:gap-3 transition-all cursor-pointer active:scale-[0.99] ${
                                 isDental
                                   ? 'border-indigo-100 bg-indigo-50/30 hover:border-indigo-400 hover:bg-indigo-50/70 hover:shadow-md'
                                   : 'border-teal-100 bg-teal-50/30 hover:border-teal-400 hover:bg-teal-50/70 hover:shadow-md'
                               }`}
                             >
-                              <DoctorRoundAvatar staff={doc} sizeClass="w-24 h-24" textSizeClass="text-2xl" />
-                              <div className="space-y-1 min-w-0 w-full">
-                                <div className="text-sm font-extrabold text-slate-900 truncate">
+                              <DoctorRoundAvatar
+                                staff={doc}
+                                sizeClass="w-16 h-16 sm:w-24 sm:h-24"
+                                textSizeClass="text-lg sm:text-2xl"
+                              />
+                              <div className="flex-1 min-w-0 flex flex-col sm:items-center gap-1">
+                                <div className="text-sm font-extrabold text-slate-900 truncate w-full">
                                   {doc.name}
                                 </div>
-                                <div className="text-[11px] text-slate-500 truncate">
+                                <div className="text-[11px] text-slate-500 truncate w-full">
                                   {doc.credentials}
                                 </div>
+                                <span
+                                  className={`mt-1 inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-0.5 sm:px-3 sm:py-1 text-[10px] font-bold border ${
+                                    isDental
+                                      ? 'bg-indigo-100/80 text-indigo-800 border-indigo-200'
+                                      : 'bg-teal-100/80 text-teal-800 border-teal-200'
+                                  }`}
+                                >
+                                  {isDental ? (
+                                    <ToothIcon className="w-3 h-3" />
+                                  ) : (
+                                    <Sparkles className="w-3 h-3" />
+                                  )}
+                                  {roleLabel(doc)}
+                                </span>
                               </div>
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[10px] font-bold border ${
-                                  isDental
-                                    ? 'bg-indigo-100/80 text-indigo-800 border-indigo-200'
-                                    : 'bg-teal-100/80 text-teal-800 border-teal-200'
-                                }`}
-                              >
-                                {isDental ? (
-                                  <ToothIcon className="w-3 h-3" />
-                                ) : (
-                                  <Sparkles className="w-3 h-3" />
-                                )}
-                                {roleLabel(doc)}
-                              </span>
                             </button>
                           );
                         })}
