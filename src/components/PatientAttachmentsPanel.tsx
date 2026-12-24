@@ -5,6 +5,7 @@ import { compressImageTo2Mb } from '../utils/imageCompress.ts';
 const STORAGE_TOKEN_KEY = 'clinic_staff_token';
 
 const CATEGORIES = [
+  { id: 'prescription', label: 'Paper Prescription (Rx)' },
   { id: 'before_skin', label: 'Before (Skin)' },
   { id: 'after_skin', label: 'After (Skin)' },
   { id: 'before_dental', label: 'Before (Dental)' },

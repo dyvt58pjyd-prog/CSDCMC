@@ -184,6 +184,7 @@ export function SuperAdminWorkspace({
   >({});
   const [tvNotice, setTvNotice] = useState('');
   const [tvNoticeMarathi, setTvNoticeMarathi] = useState('');
+  const [receiptGenerationEnabled, setReceiptGenerationEnabled] = useState(false);
   const [whatsappAutoSend, setWhatsappAutoSend] = useState(true);
   const [whatsappPhoneNumberId, setWhatsappPhoneNumberId] = useState('');
   const [whatsappCountryCode, setWhatsappCountryCode] = useState('91');
@@ -269,6 +270,7 @@ export function SuperAdminWorkspace({
             whatsappAccessTokenSet?: boolean;
             whatsappConfigured?: boolean;
             whatsappSource?: 'env' | 'settings' | 'none';
+            receiptGenerationEnabled?: boolean;
           };
         };
         setUpiId(data.settings?.upiId ?? '');
@@ -282,6 +284,7 @@ export function SuperAdminWorkspace({
         setWhatsappTokenSet(Boolean(data.settings?.whatsappAccessTokenSet));
         setWhatsappConfigured(Boolean(data.settings?.whatsappConfigured));
         setWhatsappSource(data.settings?.whatsappSource ?? 'none');
+        setReceiptGenerationEnabled(Boolean(data.settings?.receiptGenerationEnabled));
       }
     } finally {
       setLoadingSettings(false);
@@ -426,6 +429,7 @@ export function SuperAdminWorkspace({
           whatsappPhoneNumberId: whatsappPhoneNumberId.trim(),
           whatsappCountryCode: whatsappCountryCode.trim() || '91',
           ...(whatsappAccessToken.trim() ? { whatsappAccessToken: whatsappAccessToken.trim() } : {}),
+          receiptGenerationEnabled,
         }),
       });
       const data = (await res.json()) as {
@@ -441,6 +445,7 @@ export function SuperAdminWorkspace({
           whatsappAccessTokenSet?: boolean;
           whatsappConfigured?: boolean;
           whatsappSource?: 'env' | 'settings' | 'none';
+          receiptGenerationEnabled?: boolean;
         };
         error?: string;
       };
@@ -456,6 +461,7 @@ export function SuperAdminWorkspace({
       setWhatsappTokenSet(Boolean(data.settings?.whatsappAccessTokenSet));
       setWhatsappConfigured(Boolean(data.settings?.whatsappConfigured));
       setWhatsappSource(data.settings?.whatsappSource ?? 'none');
+      setReceiptGenerationEnabled(Boolean(data.settings?.receiptGenerationEnabled));
       setWhatsappAccessToken('');
       setUpiFeedback('Settings saved. UPI QR, TV ticker, and WhatsApp auto-send updated.');
       void loadAuditLogs();
@@ -753,6 +759,37 @@ export function SuperAdminWorkspace({
                   <p className="text-[11px] text-slate-500 mt-1">
                     Leave empty to use the default welcome message on the TV.
                   </p>
+                </div>
+              </div>
+
+              {/* Receipt Generation Setting */}
+              <div className="pt-4 mt-2 border-t border-slate-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <div className="min-w-0 flex-1">
+                    <h4 className="text-xs font-bold text-slate-900">
+                      Receipt Generation (Bills &amp; Past Entry Receipts)
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Disabled by default. Enable this to allow printing receipts and creating paid receipts on past entries across Reception, Doctor, and Patient Directory.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-2 cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={receiptGenerationEnabled}
+                      onChange={(e) => setReceiptGenerationEnabled(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                    />
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                        receiptGenerationEnabled
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {receiptGenerationEnabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                  </label>
                 </div>
               </div>
 

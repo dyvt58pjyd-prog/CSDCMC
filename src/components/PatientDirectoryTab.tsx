@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Calendar,
   Check,
   Copy,
@@ -30,6 +31,7 @@ import {
   getStatusLabel,
   getTodayYmd,
 } from '../utils/clinicLogic.ts';
+import { PastEntriesModal } from './PastEntriesModal.tsx';
 const PatientAttachmentsPanel = lazy(() =>
   import('./PatientAttachmentsPanel.tsx').then((m) => ({
     default: m.PatientAttachmentsPanel,
@@ -68,6 +70,7 @@ interface PatientDirectoryTabProps {
   visits?: VisitRecord[];
   appointments?: AppointmentRecord[];
   lockedDepartment?: 'skin' | 'dental';
+  receiptGenerationEnabled?: boolean;
   onFetchPatientHistory: (patientId: number) => Promise<PatientFullRecord>;
   onUpdatePatient: (
     id: number,
@@ -82,6 +85,7 @@ interface PatientDirectoryTabProps {
   onDeletePatient?: (id: number) => Promise<void>;
   onOpenPrintRx?: (visit: VisitRecord) => void;
   onOpenPrintReceipt?: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+  onEditVisitExamination?: (visit: VisitRecord) => void;
 }
 
 export function PatientDirectoryTab({
@@ -89,11 +93,13 @@ export function PatientDirectoryTab({
   visits = [],
   appointments = [],
   lockedDepartment,
+  receiptGenerationEnabled = false,
   onFetchPatientHistory,
   onUpdatePatient,
   onDeletePatient,
   onOpenPrintRx,
   onOpenPrintReceipt,
+  onEditVisitExamination,
 }: PatientDirectoryTabProps) {
   const [search, setSearch] = useState('');
   const todayYmd = useMemo(() => getTodayYmd(), []);
@@ -123,6 +129,8 @@ export function PatientDirectoryTab({
   const [deleteTarget, setDeleteTarget] = useState<PatientRecord | null>(null);
   const [deletingPatient, setDeletingPatient] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [pastModalOpen, setPastModalOpen] = useState(false);
+  const [dateRefreshTick, setDateRefreshTick] = useState(0);
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget || !onDeletePatient || deletingPatient) return;
@@ -179,7 +187,7 @@ export function PatientDirectoryTab({
     return () => {
       cancelled = true;
     };
-  }, [visitDate]);
+  }, [visitDate, dateRefreshTick]);
 
   const displayedVisits = useMemo(
     () => (visitDate ? dateVisits ?? [] : visits),
@@ -406,6 +414,14 @@ export function PatientDirectoryTab({
                 All Dates
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setPastModalOpen(true)}
+              className="min-h-[38px] px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              Add Past Entry
+            </button>
           </div>
 
           <div className="relative w-full sm:w-72">
@@ -808,6 +824,19 @@ export function PatientDirectoryTab({
                                 Print Rx
                               </button>
                             )}
+                            {onEditVisitExamination && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedPatient(null);
+                                  onEditVisitExamination(fullVisit);
+                                }}
+                                className="min-h-[34px] px-2.5 py-1 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                Edit Exam
+                              </button>
+                            )}
                             {onOpenPrintReceipt && matchedInv && (
                               <button
                                 type="button"
@@ -1139,6 +1168,22 @@ export function PatientDirectoryTab({
           </div>
         </div>
       )}
+
+      <PastEntriesModal
+        open={pastModalOpen}
+        onClose={() => setPastModalOpen(false)}
+        patients={patients}
+        lockedDepartment={lockedDepartment}
+        receiptGenerationEnabled={receiptGenerationEnabled}
+        staffFetch={directoryStaffFetch}
+        onEntrySaved={(savedDate) => {
+          if (visitDate === savedDate) {
+            setDateRefreshTick((t) => t + 1);
+          } else if (!visitDate) {
+            setVisitDate(savedDate);
+          }
+        }}
+      />
     </div>
   );
 }

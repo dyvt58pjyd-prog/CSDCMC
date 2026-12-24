@@ -179,6 +179,8 @@ export default function App() {
   const [showCertificatesModal, setShowCertificatesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
   const [focusDoctorVisitId, setFocusDoctorVisitId] = useState<number | null>(null);
+  const [externalEditVisit, setExternalEditVisit] = useState<VisitRecord | null>(null);
+  const [receiptGenerationEnabled, setReceiptGenerationEnabled] = useState(false);
   const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -227,6 +229,29 @@ export default function App() {
   useEffect(() => {
     void loadRoster();
   }, [loadRoster]);
+
+  useEffect(() => {
+    if (!staffToken) {
+      setReceiptGenerationEnabled(false);
+      return;
+    }
+    let cancelled = false;
+    void fetch('/api/settings', {
+      headers: { Authorization: `Bearer ${staffToken}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { settings?: { receiptGenerationEnabled?: boolean } } | null) => {
+        if (!cancelled && data?.settings) {
+          setReceiptGenerationEnabled(Boolean(data.settings.receiptGenerationEnabled));
+        }
+      })
+      .catch(() => {
+        // Ignore settings load error; keep default false
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [staffToken]);
 
   useEffect(() => {
     if (!staffToken) return;
@@ -581,6 +606,11 @@ export default function App() {
   const handleRealtimeEvent = useCallback(
     (event: { type: string; payload: unknown }) => {
       if (!event.payload) return;
+      if (event.type === 'settings:updated') {
+        const s = event.payload as { receiptGenerationEnabled?: boolean };
+        setReceiptGenerationEnabled(Boolean(s.receiptGenerationEnabled));
+        return;
+      }
       if (event.type === 'visit:created' || event.type === 'visit:updated') {
         const updatedVisit = event.payload as VisitRecord;
         const st = activeStaffRef.current;
@@ -1377,12 +1407,23 @@ export default function App() {
                 ? activeStaff.department
                 : undefined
             }
+            receiptGenerationEnabled={receiptGenerationEnabled}
             onFetchPatientHistory={fetchPatientHistory}
             onUpdatePatient={updatePatientRecord}
             onDeletePatient={activeStaff.role === 'super_admin' ? deletePatientRecord : undefined}
             onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
-            onOpenPrintReceipt={(visit, invoice) =>
-              setPrintState({ mode: 'receipt', visit, invoice })
+            onOpenPrintReceipt={
+              receiptGenerationEnabled
+                ? (visit, invoice) => setPrintState({ mode: 'receipt', visit, invoice })
+                : undefined
+            }
+            onEditVisitExamination={
+              activeStaff.role === 'doctor'
+                ? (visit) => {
+                    setExternalEditVisit(visit);
+                    setPractoView('workspace');
+                  }
+                : undefined
             }
           />
         )}
@@ -1570,9 +1611,14 @@ export default function App() {
               };
             }}
             onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
-            onOpenPrintReceipt={(visit, invoice) =>
-              setPrintState({ mode: 'receipt', visit, invoice })
+            onOpenPrintReceipt={
+              receiptGenerationEnabled
+                ? (visit, invoice) => setPrintState({ mode: 'receipt', visit, invoice })
+                : undefined
             }
+            receiptGenerationEnabled={receiptGenerationEnabled}
+            externalEditVisit={externalEditVisit}
+            onClearExternalEditVisit={() => setExternalEditVisit(null)}
             focusVisitId={focusDoctorVisitId}
             onFocusVisitHandled={() => setFocusDoctorVisitId(null)}
           />
@@ -1680,9 +1726,12 @@ export default function App() {
               if (!res.ok) throw new Error(data.error || 'Failed to call token on TV');
             }}
             onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
-            onOpenPrintReceipt={(visit, invoice) =>
-              setPrintState({ mode: 'receipt', visit, invoice })
+            onOpenPrintReceipt={
+              receiptGenerationEnabled
+                ? (visit, invoice) => setPrintState({ mode: 'receipt', visit, invoice })
+                : undefined
             }
+            receiptGenerationEnabled={receiptGenerationEnabled}
           />
         )}
 

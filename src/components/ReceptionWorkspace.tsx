@@ -102,7 +102,8 @@ interface ReceptionWorkspaceProps {
     patientName?: string;
   }) => Promise<void>;
   onOpenPrintRx: (visit: VisitRecord) => void;
-  onOpenPrintReceipt: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+  onOpenPrintReceipt?: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+  receiptGenerationEnabled?: boolean;
 }
 
 export function ReceptionWorkspace({
@@ -124,6 +125,7 @@ export function ReceptionWorkspace({
   onCallTv,
   onOpenPrintRx,
   onOpenPrintReceipt,
+  receiptGenerationEnabled = false,
 }: ReceptionWorkspaceProps) {
   const doctors = useMemo(
     () => staffList.filter((s) => s.role === 'doctor' && s.isActive),
@@ -331,7 +333,9 @@ export function ReceptionWorkspace({
         paymentMode,
       });
       setActiveInvoice(null);
-      onOpenPrintReceipt({ ...updated.visit, patient: updated.patient }, updated);
+      if (receiptGenerationEnabled && onOpenPrintReceipt) {
+        onOpenPrintReceipt({ ...updated.visit, patient: updated.patient }, updated);
+      }
     } finally {
       setSettling(false);
     }
@@ -658,7 +662,7 @@ export function ReceptionWorkspace({
                             Rx
                           </button>
                         )}
-                        {inv && inv.status === 'paid' && (
+                        {receiptGenerationEnabled && onOpenPrintReceipt && inv && inv.status === 'paid' && (
                           <button
                             type="button"
                             onClick={() => onOpenPrintReceipt(v, inv)}
@@ -735,14 +739,16 @@ export function ReceptionWorkspace({
                         Paid {formatInr(inv.paidAmount)}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPrintReceipt({ ...inv.visit, patient: inv.patient }, inv)}
-                      className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                      Print Receipt
-                    </button>
+                    {receiptGenerationEnabled && onOpenPrintReceipt && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenPrintReceipt({ ...inv.visit, patient: inv.patient }, inv)}
+                        className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                        Print Receipt
+                      </button>
+                    )}
                   </div>
                 ))
               )}
@@ -768,10 +774,11 @@ export function ReceptionWorkspace({
           patients={patients}
           visits={visits}
           appointments={appointments}
+          receiptGenerationEnabled={receiptGenerationEnabled}
           onFetchPatientHistory={onFetchPatientHistory}
           onUpdatePatient={onUpdatePatient}
           onOpenPrintRx={onOpenPrintRx}
-          onOpenPrintReceipt={onOpenPrintReceipt}
+          onOpenPrintReceipt={receiptGenerationEnabled ? onOpenPrintReceipt : undefined}
         />
       )}
 
@@ -1105,7 +1112,9 @@ export function ReceptionWorkspace({
             >
               {settling
                 ? 'Settling...'
-                : `Confirm ${formatInr(Math.max(0, activeInvoice.subtotal - (Number(discountInput) || 0)))} (${paymentMode}) & Print Receipt`}
+                : receiptGenerationEnabled
+                  ? `Confirm ${formatInr(Math.max(0, activeInvoice.subtotal - (Number(discountInput) || 0)))} (${paymentMode}) & Print Receipt`
+                  : `Confirm ${formatInr(Math.max(0, activeInvoice.subtotal - (Number(discountInput) || 0)))} (${paymentMode})`}
             </button>
           </div>
         </div>

@@ -15,9 +15,11 @@ import {
   createAuditLog,
   createClinicAlert,
   createClinicalTemplate,
+  createPastVisitEntry,
   createPatient,
   createPatientAttachment,
   createVisitCheckIn,
+  type PastVisitEntryInput,
   createWhatsAppLog,
   deleteClinicalTemplate,
   deletePatientAttachment,
@@ -194,6 +196,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       whatsappAccessTokenSet: Boolean(settings['whatsappAccessToken']?.trim()),
       whatsappConfigured: wa.configured,
       whatsappSource: wa.source,
+      receiptGenerationEnabled: settings['receiptGenerationEnabled'] === 'true',
     };
   };
 
@@ -863,6 +866,201 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     },
   );
 
+  // Add a single backdated/notebook visit entry (with optional patient creation + paid invoice)
+  app.post(
+    '/api/past-visits',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const body = req.body as Partial<PastVisitEntryInput> & {
+          visitDate?: string;
+          department?: string;
+        };
+
+        if (!body.visitDate || !/^\d{4}-\d{2}-\d{2}$/.test(body.visitDate)) {
+          res.status(400).json({ error: 'Valid visitDate (YYYY-MM-DD) is required.' });
+          return;
+        }
+        const department = body.department === 'dental' ? 'dental' : body.department === 'skin' ? 'skin' : null;
+        if (!department) {
+          res.status(400).json({ error: 'Department must be skin or dental.' });
+          return;
+        }
+        if (
+          req.staff?.role === 'doctor' &&
+          (req.staff.department === 'skin' || req.staff.department === 'dental') &&
+          req.staff.department !== department
+        ) {
+          res.status(403).json({ error: `You can only add past entries for ${req.staff.department} department.` });
+          return;
+        }
+
+        const defaultDoctor = department === 'skin' ? 'dr_rajanikant' : 'dr_shrutika';
+        const doctorCode = body.doctorCode?.trim() || defaultDoctor;
+
+        const result = await createPastVisitEntry({
+          visitDate: body.visitDate,
+          patientId: body.patientId ? Number(body.patientId) : undefined,
+          patient: body.patient,
+          department,
+          doctorCode,
+          visitType: body.visitType || 'New',
+          chiefComplaints: Array.isArray(body.chiefComplaints) ? body.chiefComplaints : [],
+          diagnosis: Array.isArray(body.diagnosis) ? body.diagnosis : [],
+          procedures: Array.isArray(body.procedures) ? body.procedures : [],
+          prescriptions: Array.isArray(body.prescriptions) ? body.prescriptions : [],
+          advice: body.advice ?? '',
+          consultationFee: Number(body.consultationFee) || 0,
+          discount: Number(body.discount) || 0,
+          paymentMode: body.paymentMode || 'Cash',
+          createPaidInvoice: body.createPaidInvoice !== false,
+          notes: body.notes ?? '',
+        });
+
+        const activeProfileId = await resolveRequestProfileId(req);
+        if (activeProfileId) {
+          if (!result.reusedExistingPatient) {
+            await tagRecordProfile('patients', result.patient.id, activeProfileId);
+          }
+          await tagRecordProfile('visits', result.visit.id, activeProfileId);
+          if (result.invoice) {
+            await tagRecordProfile('invoices', result.invoice.id, activeProfileId);
+          }
+        }
+
+        if (!result.reusedExistingPatient) {
+          broadcastEvent('patient:created', result.patient);
+        }
+        broadcastEvent('visit:created', result.visit);
+        if (result.invoice) {
+          broadcastEvent('invoice:paid', result.invoice);
+        }
+
+        await logAudit(
+          req.staff,
+          'create',
+          'visit',
+          result.visit.id,
+          `Added past notebook entry for ${result.patient.fullName} (${result.patient.uhid}) on ${result.visit.visitDate} (${department}).`,
+        );
+
+        res.status(201).json(result);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to save past entry';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  // Bulk import backdated/notebook visit entries (from CSV / Excel paste)
+  app.post(
+    '/api/past-visits/import',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const body = req.body as { rows?: Array<Partial<PastVisitEntryInput>> };
+        const rows = Array.isArray(body.rows) ? body.rows : [];
+        if (rows.length === 0) {
+          res.status(400).json({ error: 'No rows provided for import.' });
+          return;
+        }
+        if (rows.length > 500) {
+          res.status(400).json({ error: 'Maximum 500 rows per import batch.' });
+          return;
+        }
+
+        const activeProfileId = await resolveRequestProfileId(req);
+        let importedCount = 0;
+        let createdPatientsCount = 0;
+        const errors: Array<{ row: number; message: string }> = [];
+
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i];
+          const rowNum = i + 1;
+          try {
+            if (!r.visitDate || !/^\d{4}-\d{2}-\d{2}$/.test(r.visitDate)) {
+              throw new Error('Invalid or missing visit_date (expected YYYY-MM-DD)');
+            }
+            const dept = r.department === 'dental' ? 'dental' : r.department === 'skin' ? 'skin' : null;
+            if (!dept) {
+              throw new Error('Department must be skin or dental');
+            }
+            if (
+              req.staff?.role === 'doctor' &&
+              (req.staff.department === 'skin' || req.staff.department === 'dental') &&
+              req.staff.department !== dept
+            ) {
+              throw new Error(`Not authorized to import ${dept} records`);
+            }
+
+            const defaultDoctor = dept === 'skin' ? 'dr_rajanikant' : 'dr_shrutika';
+            const result = await createPastVisitEntry({
+              visitDate: r.visitDate,
+              patientId: r.patientId ? Number(r.patientId) : undefined,
+              patient: r.patient,
+              department: dept,
+              doctorCode: r.doctorCode?.trim() || defaultDoctor,
+              visitType: r.visitType || 'New',
+              chiefComplaints: Array.isArray(r.chiefComplaints) ? r.chiefComplaints : [],
+              diagnosis: Array.isArray(r.diagnosis) ? r.diagnosis : [],
+              procedures: Array.isArray(r.procedures) ? r.procedures : [],
+              prescriptions: Array.isArray(r.prescriptions) ? r.prescriptions : [],
+              advice: r.advice ?? '',
+              consultationFee: Number(r.consultationFee) || 0,
+              discount: Number(r.discount) || 0,
+              paymentMode: r.paymentMode || 'Cash',
+              createPaidInvoice: r.createPaidInvoice !== false,
+              notes: r.notes ?? '',
+            });
+
+            if (activeProfileId) {
+              if (!result.reusedExistingPatient) {
+                await tagRecordProfile('patients', result.patient.id, activeProfileId);
+              }
+              await tagRecordProfile('visits', result.visit.id, activeProfileId);
+              if (result.invoice) {
+                await tagRecordProfile('invoices', result.invoice.id, activeProfileId);
+              }
+            }
+
+            if (!result.reusedExistingPatient) {
+              createdPatientsCount++;
+              broadcastEvent('patient:created', result.patient);
+            }
+            broadcastEvent('visit:created', result.visit);
+            if (result.invoice) {
+              broadcastEvent('invoice:paid', result.invoice);
+            }
+            importedCount++;
+          } catch (rowErr) {
+            errors.push({
+              row: rowNum,
+              message: rowErr instanceof Error ? rowErr.message : 'Row failed',
+            });
+          }
+        }
+
+        await logAudit(
+          req.staff,
+          'create',
+          'visit',
+          0,
+          `Bulk imported ${importedCount} past notebook entries (${createdPatientsCount} new patients, ${errors.length} failed).`,
+        );
+
+        res.json({
+          importedCount,
+          createdPatientsCount,
+          failedCount: errors.length,
+          errors,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Bulk import failed';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
   // Inter-department 1-tap referral (Skin <-> Dental)
   app.post(
     '/api/visits/:id/refer',
@@ -1419,8 +1617,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     requireStaffSession,
     async (req: StaffAuthRequest, res: Response) => {
       try {
-        if (req.staff?.role !== 'super_admin') {
-          res.status(403).json({ error: 'Super Admin access required to delete templates.' });
+        if (!['super_admin', 'doctor'].includes(req.staff?.role ?? '')) {
+          res.status(403).json({ error: 'Doctor or Super Admin access required to delete templates.' });
           return;
         }
         const id = Number(req.params['id']);
@@ -1720,6 +1918,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         whatsappPhoneNumberId?: string;
         whatsappCountryCode?: string;
         whatsappAccessToken?: string;
+        receiptGenerationEnabled?: boolean;
       };
       const current = await getClinicSettings();
       const updates: Record<string, string> = {};
@@ -1810,11 +2009,16 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       if (typeof body.whatsappAccessToken === 'string' && body.whatsappAccessToken.trim() !== '') {
         updates['whatsappAccessToken'] = body.whatsappAccessToken.trim();
       }
+      if (body.receiptGenerationEnabled !== undefined) {
+        updates['receiptGenerationEnabled'] = body.receiptGenerationEnabled ? 'true' : 'false';
+      }
       if (Object.keys(updates).length === 0) {
         res.json({ settings: buildSettingsPayload(current) });
         return;
       }
       const saved = await saveClinicSettings(updates);
+      const payload = buildSettingsPayload(saved);
+      broadcastEvent('settings:updated', payload);
       await logAudit(
         req.staff,
         'update',
@@ -1824,7 +2028,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           .map((k) => (k === 'whatsappAccessToken' ? 'whatsappAccessToken (masked)' : k))
           .join(', ')}.`,
       );
-      res.json({ settings: buildSettingsPayload(saved) });
+      res.json({ settings: payload });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to save settings';
       res.status(500).json({ error: message });
@@ -1847,7 +2051,9 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         const attachments = await Promise.all(
           rows.map(async (row) => {
             let url: string | null = null;
-            if (storageConfigured) {
+            if (row.storageKey.startsWith('data:')) {
+              url = row.storageKey;
+            } else if (storageConfigured) {
               try {
                 url = await getPatientFileSignedUrl(row.storageKey);
               } catch {
@@ -1867,7 +2073,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             };
           }),
         );
-        res.json({ attachments, storageConfigured });
+        res.json({ attachments, storageConfigured: true });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to load attachments';
         res.status(500).json({ error: message });
@@ -1883,10 +2089,6 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         const patientId = Number(req.params['id']);
         if (!Number.isInteger(patientId) || patientId <= 0) {
           res.status(400).json({ error: 'Invalid patient ID' });
-          return;
-        }
-        if (!isPatientStorageConfigured()) {
-          res.status(503).json({ error: 'File storage is not configured.' });
           return;
         }
         const body = req.body as {
@@ -1910,6 +2112,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
         const allowedCategories = [
+          'prescription',
           'report',
           'xray',
           'photo',
@@ -1934,8 +2137,13 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
         const fileName = (body.fileName ?? 'attachment').trim().slice(0, 160) || 'attachment';
-        const storageKey = buildPatientFileKey(patientId, mimeType);
-        await putPatientFile(storageKey, buffer, mimeType);
+        const storageConfigured = isPatientStorageConfigured();
+        const storageKey = storageConfigured
+          ? buildPatientFileKey(patientId, mimeType)
+          : `data:${mimeType};base64,${rawBase64}`;
+        if (storageConfigured) {
+          await putPatientFile(storageKey, buffer, mimeType);
+        }
         const row = await createPatientAttachment({
           patientId,
           fileName,
@@ -1945,7 +2153,9 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           storageKey,
           uploadedBy: req.staff?.name ?? req.staff?.code ?? '',
         });
-        const url = await getPatientFileSignedUrl(storageKey).catch(() => null);
+        const url = storageConfigured
+          ? await getPatientFileSignedUrl(storageKey).catch(() => null)
+          : storageKey;
         await logAudit(
           req.staff,
           'create',
@@ -1988,7 +2198,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(404).json({ error: 'Attachment not found' });
           return;
         }
-        if (isPatientStorageConfigured()) {
+        if (!row.storageKey.startsWith('data:') && isPatientStorageConfigured()) {
           try {
             await deletePatientFile(row.storageKey);
           } catch (err) {

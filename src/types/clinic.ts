@@ -112,6 +112,9 @@ export interface ClinicalTemplate {
   title: string;
   payload: {
     items?: PrescriptionItem[];
+    procedures?: ProcedureItem[];
+    advice?: string;
+    doctorCode?: string;
   };
   defaultFee: number;
   sortOrder: number;

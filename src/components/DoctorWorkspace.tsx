@@ -52,7 +52,9 @@ import { AppointmentsTab } from './AppointmentsTab.tsx';
 const DentalOdontogramPanel = lazy(() =>
   import('./DentalOdontogramPanel.tsx').then((m) => ({ default: m.DentalOdontogramPanel })),
 );
+import { CustomTemplateModal } from './CustomTemplateModal.tsx';
 import { PatientDirectoryTab } from './PatientDirectoryTab.tsx';
+import { PrescriptionUploadsBox } from './PrescriptionUploadsBox.tsx';
 import { EmrExtrasPanel } from './EmrExtrasPanel.tsx';
 import { UpiQrCard } from './UpiQrCard.tsx';
 import type { ClinicProfileRecord } from '../types/clinic.ts';
@@ -154,7 +156,10 @@ interface DoctorWorkspaceProps {
     error?: string;
   }>;
   onOpenPrintRx: (visit: VisitRecord) => void;
-  onOpenPrintReceipt: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+  onOpenPrintReceipt?: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+  receiptGenerationEnabled?: boolean;
+  externalEditVisit?: VisitRecord | null;
+  onClearExternalEditVisit?: () => void;
   focusVisitId?: number | null;
   onFocusVisitHandled?: () => void;
 }
@@ -182,6 +187,9 @@ export function DoctorWorkspace({
   onGenerateCareSheet,
   onOpenPrintRx,
   onOpenPrintReceipt,
+  receiptGenerationEnabled = false,
+  externalEditVisit,
+  onClearExternalEditVisit,
   focusVisitId,
   onFocusVisitHandled,
 }: DoctorWorkspaceProps) {
@@ -224,6 +232,16 @@ export function DoctorWorkspace({
 
   const [queueFilter, setQueueFilter] = useState<'mine' | 'all_dept'>('mine');
   const [selectedVisitId, setSelectedVisitId] = useState<number | null>(null);
+  const [editingPastVisit, setEditingPastVisit] = useState<VisitRecord | null>(null);
+
+  useEffect(() => {
+    if (!externalEditVisit) return;
+    setEditingPastVisit(externalEditVisit);
+    setSelectedVisitId(externalEditVisit.id);
+    setMainTab('opd');
+    setMobileOpdPane('consult');
+    onClearExternalEditVisit?.();
+  }, [externalEditVisit, onClearExternalEditVisit]);
 
   useEffect(() => {
     if (!focusVisitId) return;
@@ -294,6 +312,12 @@ export function DoctorWorkspace({
   const [showPayOptions, setShowPayOptions] = useState(false);
   const [showUpiQr, setShowUpiQr] = useState(false);
   const [showRxSection, setShowRxSection] = useState(false);
+  const [showCustomTemplateModal, setShowCustomTemplateModal] = useState(false);
+  const [localTemplates, setLocalTemplates] = useState<ClinicalTemplate[]>(templates);
+
+  useEffect(() => {
+    setLocalTemplates(templates);
+  }, [templates]);
   const [lastCollected, setLastCollected] = useState<{
     visit: VisitRecord;
     invoice: InvoiceRecord;
@@ -324,9 +348,23 @@ export function DoctorWorkspace({
     });
   }, [visits, dept, isDental, queueFilter, staff.code]);
 
+  const completedToday = useMemo(() => {
+    return visits.filter((v) => {
+      if (v.department !== dept) return false;
+      if (v.status !== 'completed' && v.status !== 'billing_pending') return false;
+      if (isDental && queueFilter === 'all_dept') return true;
+      return v.doctorCode === staff.code;
+    });
+  }, [visits, dept, isDental, queueFilter, staff.code]);
+
   const selectedVisit = useMemo(() => {
+    if (editingPastVisit && (!selectedVisitId || editingPastVisit.id === selectedVisitId)) {
+      return visits.find((v) => v.id === editingPastVisit.id) ?? editingPastVisit;
+    }
     if (selectedVisitId) {
-      const found = visibleQueue.find((v) => v.id === selectedVisitId);
+      const found =
+        visibleQueue.find((v) => v.id === selectedVisitId) ??
+        visits.find((v) => v.id === selectedVisitId);
       if (found) return found;
     }
     return (
@@ -337,7 +375,7 @@ export function DoctorWorkspace({
       visibleQueue[0] ??
       null
     );
-  }, [visibleQueue, selectedVisitId]);
+  }, [visibleQueue, visits, selectedVisitId, editingPastVisit]);
 
   useEffect(() => {
     if (!selectedVisit) return;
@@ -429,8 +467,8 @@ export function DoctorWorkspace({
   };
 
   const deptTemplates = useMemo(
-    () => templates.filter((t) => t.department === dept),
-    [templates, dept],
+    () => localTemplates.filter((t) => t.department === dept),
+    [localTemplates, dept],
   );
   const complaintChips = deptTemplates.filter((t) => t.category === 'complaint');
   const diagnosisChips = deptTemplates.filter((t) => t.category === 'diagnosis');
@@ -462,6 +500,35 @@ export function DoctorWorkspace({
     },
     [],
   );
+
+  const handleToggleDiagnosisChip = (chip: ClinicalTemplate) => {
+    const alreadyPicked = diagnosis.includes(chip.title);
+    setDiagnosis((prev) => toggleStringItem(prev, chip.title));
+    if (alreadyPicked) return;
+
+    const presetMeds = chip.payload?.items ?? [];
+    if (presetMeds.length > 0) {
+      setPrescriptions((prev) => applyRxBundle(prev, presetMeds));
+      setShowRxSection(true);
+    }
+
+    const presetProcs = chip.payload?.procedures ?? [];
+    if (presetProcs.length > 0) {
+      setProcedures((prev) => {
+        const next = [...prev];
+        for (const proc of presetProcs) {
+          if (!next.some((existing) => existing.name === proc.name)) {
+            next.push({ ...proc });
+          }
+        }
+        return next;
+      });
+    }
+
+    if (chip.payload?.advice && !advice.trim()) {
+      setAdvice(chip.payload.advice);
+    }
+  };
 
   const toggleProcedure = (chip: ClinicalTemplate) => {
     const toothLabel = isDental && activeToothFromChart ? activeToothFromChart : undefined;
@@ -770,14 +837,16 @@ export function DoctorWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             {lastCollected && (
               <>
-                <button
-                  type="button"
-                  onClick={() => onOpenPrintReceipt(lastCollected.visit, lastCollected.invoice)}
-                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
-                  Print Receipt
-                </button>
+                {receiptGenerationEnabled && onOpenPrintReceipt && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPrintReceipt(lastCollected.visit, lastCollected.invoice)}
+                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Receipt className="w-3.5 h-3.5" aria-hidden="true" />
+                    Print Receipt
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onOpenPrintRx(lastCollected.visit)}
@@ -894,6 +963,7 @@ export function DoctorWorkspace({
                       <button
                         type="button"
                         onClick={() => {
+                          setEditingPastVisit(null);
                           setSelectedVisitId(v.id);
                           goToPage('consult');
                         }}
@@ -948,6 +1018,52 @@ export function DoctorWorkspace({
                 })
               )}
             </div>
+
+            {/* Completed / Examined Today (Editable Anytime) */}
+            {completedToday.length > 0 && (
+              <div className="border-t border-slate-200 bg-slate-50/60">
+                <div className="px-4 py-2.5 text-[11px] font-bold uppercase tracking-wide text-slate-600 flex items-center justify-between">
+                  <span>Examined Today ({completedToday.length})</span>
+                  <span className="text-[10px] font-normal text-slate-500">Editable anytime</span>
+                </div>
+                <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+                  {completedToday.map((v) => {
+                    const active = selectedVisit?.id === v.id;
+                    return (
+                      <div
+                        key={v.id}
+                        className={`px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs ${
+                          active ? 'bg-amber-50 border-l-4 border-l-amber-500' : 'hover:bg-white'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 truncate">
+                            <span className="font-mono-tabular text-[11px] text-slate-500 mr-1.5">
+                              {formatToken(v.department, v.tokenNumber)}
+                            </span>
+                            {v.patient.fullName}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {v.diagnosis.join(', ') || getStatusLabel(v.status)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingPastVisit(v);
+                            setSelectedVisitId(v.id);
+                            goToPage('consult');
+                          }}
+                          className="shrink-0 min-h-[30px] px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                        >
+                          Edit Exam
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </aside>
 
           {/* Right Clinical Consultation Desk */}
@@ -962,6 +1078,26 @@ export function DoctorWorkspace({
               </div>
             ) : (
               <>
+                {(selectedVisit.status === 'completed' || selectedVisit.status === 'billing_pending') && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong>Editing Completed Examination</strong> · Visit Date:{' '}
+                      <span className="font-mono-tabular font-semibold">{selectedVisit.visitDate}</span>
+                      {' '}— Make any changes below and click <strong>Save Examination Changes</strong>.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingPastVisit(null);
+                        setSelectedVisitId(visibleQueue[0]?.id ?? null);
+                      }}
+                      className="text-[11px] font-semibold text-amber-900 underline cursor-pointer"
+                    >
+                      Back to Active Queue
+                    </button>
+                  </div>
+                )}
+
                 {/* Patient Clinical Banner */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1230,18 +1366,28 @@ export function DoctorWorkspace({
                   </div>
 
                   <div className="space-y-2 border-t border-slate-100 pt-3">
-                    <span className="text-xs font-bold text-slate-900 block">Clinical Diagnosis</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900">Clinical Diagnosis</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowCustomTemplateModal(true)}
+                        className="min-h-[30px] px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Sparkles className="w-3 h-3" aria-hidden="true" />
+                        + Custom Template (Dx + Rx)
+                      </button>
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {diagnosisChips.map((chip) => {
                         const picked = diagnosis.includes(chip.title);
+                        const hasPresetRx = (chip.payload?.items?.length ?? 0) > 0;
+                        const hasPresetTx = (chip.payload?.procedures?.length ?? 0) > 0;
                         return (
                           <button
                             key={chip.id}
                             type="button"
-                            onClick={() =>
-                              setDiagnosis((prev) => toggleStringItem(prev, chip.title))
-                            }
-                            className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
+                            onClick={() => handleToggleDiagnosisChip(chip)}
+                            className={`tap-chip min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium border inline-flex items-center gap-1.5 cursor-pointer ${
                               picked
                                 ? isDental
                                   ? 'bg-indigo-700 text-white border-indigo-700'
@@ -1249,7 +1395,22 @@ export function DoctorWorkspace({
                                 : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                             }`}
                           >
-                            {chip.title}
+                            <span>{chip.title}</span>
+                            {(hasPresetRx || hasPresetTx) && (
+                              <span
+                                className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
+                                  picked
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-teal-100 text-teal-800'
+                                }`}
+                              >
+                                {hasPresetRx && hasPresetTx
+                                  ? 'Tx+Rx'
+                                  : hasPresetRx
+                                    ? 'Rx'
+                                    : 'Tx'}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -1464,7 +1625,10 @@ export function DoctorWorkspace({
                           Use Last Rx ({lastPrescriptionVisit.visitDate})
                         </button>
                       )}
-                      {showRxSection && (
+                      {/* Uploaded Paper Prescriptions (always accessible) */}
+                  <PrescriptionUploadsBox patientId={selectedVisit.patientId} />
+
+                  {showRxSection && (
                         <button
                           type="button"
                           onClick={() => void handleGenerateAiCareSheet()}
@@ -1487,6 +1651,9 @@ export function DoctorWorkspace({
                       </button>
                     </div>
                   </div>
+
+                  {/* Uploaded Paper Prescriptions (always accessible) */}
+                  <PrescriptionUploadsBox patientId={selectedVisit.patientId} />
 
                   {showRxSection && (
                   <>
@@ -1911,17 +2078,30 @@ export function DoctorWorkspace({
                       </div>
 
                       <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={saving}
-                          onClick={() => void handleCompleteAndCollect()}
-                          className="tap-chip w-full sm:w-auto justify-center min-h-[48px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm sm:text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-                        >
-                          <IndianRupee className="w-4 h-4" aria-hidden="true" />
-                          {saving
-                            ? 'Saving...'
-                            : `Finish & Collect ${formatInr(collectedAmountNum)}`}
-                        </button>
+                        {selectedVisit.status === 'completed' ||
+                        selectedVisit.status === 'billing_pending' ? (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void saveVisitDraft(false)}
+                            className="tap-chip w-full sm:w-auto justify-center min-h-[48px] px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm sm:text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                          >
+                            <Check className="w-4 h-4" aria-hidden="true" />
+                            {saving ? 'Saving...' : 'Save Examination Changes'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void handleCompleteAndCollect()}
+                            className="tap-chip w-full sm:w-auto justify-center min-h-[48px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm sm:text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                          >
+                            <IndianRupee className="w-4 h-4" aria-hidden="true" />
+                            {saving
+                              ? 'Saving...'
+                              : `Finish & Collect ${formatInr(collectedAmountNum)}`}
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1951,10 +2131,16 @@ export function DoctorWorkspace({
           visits={visits}
           appointments={appointments}
           lockedDepartment={dept}
+          receiptGenerationEnabled={receiptGenerationEnabled}
           onFetchPatientHistory={onFetchPatientHistory}
           onUpdatePatient={onUpdatePatient}
           onOpenPrintRx={onOpenPrintRx}
-          onOpenPrintReceipt={onOpenPrintReceipt}
+          onOpenPrintReceipt={receiptGenerationEnabled ? onOpenPrintReceipt : undefined}
+          onEditVisitExamination={(visit) => {
+            setEditingPastVisit(visit);
+            setSelectedVisitId(visit.id);
+            goToPage('consult');
+          }}
         />
       )}
 
@@ -2031,7 +2217,7 @@ export function DoctorWorkspace({
                           <Printer className="w-3 h-3" aria-hidden="true" />
                           Rx
                         </button>
-                        {inv && (
+                        {receiptGenerationEnabled && onOpenPrintReceipt && inv && (
                           <button
                             type="button"
                             onClick={() =>
@@ -2236,6 +2422,38 @@ export function DoctorWorkspace({
           </div>
         </div>
       )}
+      <CustomTemplateModal
+        open={showCustomTemplateModal}
+        onClose={() => setShowCustomTemplateModal(false)}
+        department={dept}
+        doctorCode={staff.code}
+        existingTemplates={localTemplates}
+        staffFetch={
+          staffFetch ??
+          ((input, init = {}) => {
+            const headers = new Headers(init.headers);
+            try {
+              const token =
+                window.localStorage.getItem('clinic_staff_token') ??
+                window.sessionStorage.getItem('clinic_staff_token') ??
+                '';
+              if (token) headers.set('Authorization', `Bearer ${token}`);
+            } catch {
+              // Ignore storage errors
+            }
+            if (init.body && !headers.has('Content-Type')) {
+              headers.set('Content-Type', 'application/json');
+            }
+            return fetch(input, { ...init, headers });
+          })
+        }
+        onTemplateCreated={(tpl) =>
+          setLocalTemplates((prev) => [...prev, tpl])
+        }
+        onTemplateDeleted={(id) =>
+          setLocalTemplates((prev) => prev.filter((t) => t.id !== id))
+        }
+      />
     </div>
   );
 }

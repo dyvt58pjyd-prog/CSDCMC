@@ -1290,3 +1290,178 @@ export async function listWhatsAppLogs(limit = 60) {
     throw wrapDbError('listWhatsAppLogs', error);
   }
 }
+
+export interface PastVisitEntryInput {
+  visitDate: string; // YYYY-MM-DD
+  patientId?: number;
+  patient?: {
+    fullName: string;
+    age: number;
+    gender: string;
+    phone: string;
+    address?: string;
+    city?: string;
+    allergies?: string;
+    bloodGroup?: string;
+    medicalHistory?: string;
+  };
+  department: 'skin' | 'dental';
+  doctorCode: string;
+  visitType?: string;
+  chiefComplaints?: string[];
+  diagnosis?: string[];
+  procedures?: ProcedureItem[];
+  prescriptions?: PrescriptionItem[];
+  advice?: string;
+  consultationFee: number;
+  discount?: number;
+  paymentMode?: string;
+  createPaidInvoice?: boolean;
+  notes?: string;
+}
+
+export async function createPastVisitEntry(input: PastVisitEntryInput) {
+  try {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.visitDate)) {
+      throw new Error('Visit date must be in YYYY-MM-DD format.');
+    }
+
+    let resolvedPatient: typeof patients.$inferSelect | undefined;
+    let reusedExistingPatient = true;
+
+    if (input.patientId && Number.isInteger(input.patientId) && input.patientId > 0) {
+      const rows = await db
+        .select()
+        .from(patients)
+        .where(eq(patients.id, input.patientId))
+        .limit(1);
+      resolvedPatient = rows[0];
+      if (!resolvedPatient) {
+        throw new Error(`Patient #${input.patientId} not found.`);
+      }
+    } else if (input.patient && input.patient.fullName.trim()) {
+      const created = await createPatient({
+        fullName: input.patient.fullName,
+        age: Number.isFinite(Number(input.patient.age)) ? Number(input.patient.age) : 0,
+        gender: input.patient.gender || 'Female',
+        phone: (input.patient.phone ?? '').trim(),
+        address: input.patient.address,
+        city: input.patient.city,
+        allergies: input.patient.allergies,
+        bloodGroup: input.patient.bloodGroup,
+        medicalHistory: input.patient.medicalHistory,
+      });
+      resolvedPatient = created.patient;
+      reusedExistingPatient = created.reusedExisting;
+    } else {
+      throw new Error('Either an existing patientId or patient details with fullName is required.');
+    }
+
+    const maxTokenRes = await db
+      .select({ maxTok: sql<number>`coalesce(max(${visits.tokenNumber}), 0)` })
+      .from(visits)
+      .where(and(eq(visits.visitDate, input.visitDate), eq(visits.department, input.department)));
+    const nextToken = Number(maxTokenRes[0]?.maxTok ?? 0) + 1;
+
+    const pastTimestamp = new Date(`${input.visitDate}T12:00:00+05:30`);
+    const cleanProcedures: ProcedureItem[] = (input.procedures ?? [])
+      .filter((p) => p && p.name.trim())
+      .map((p) => ({
+        name: p.name.trim(),
+        fee: Math.max(0, Math.round(Number(p.fee) || 0)),
+        ...(p.tooth?.trim() ? { tooth: p.tooth.trim() } : {}),
+      }));
+    const cleanDiagnosis = (input.diagnosis ?? []).map((d) => d.trim()).filter(Boolean);
+    const cleanComplaints = (input.chiefComplaints ?? []).map((c) => c.trim()).filter(Boolean);
+    const cleanConsultFee = Math.max(0, Math.round(Number(input.consultationFee) || 0));
+
+    const insertedVisitRows = await db
+      .insert(visits)
+      .values({
+        tokenNumber: nextToken,
+        visitDate: input.visitDate,
+        patientId: resolvedPatient.id,
+        department: input.department,
+        doctorCode: input.doctorCode,
+        visitType: input.visitType || 'New',
+        status: 'completed',
+        chiefComplaints: cleanComplaints,
+        clinicalFindings: {},
+        diagnosis: cleanDiagnosis,
+        procedures: cleanProcedures,
+        prescriptions: input.prescriptions ?? [],
+        advice: (input.advice ?? '').trim(),
+        followUpDays: null,
+        followUpDate: '',
+        consultationFee: cleanConsultFee,
+        notes: (input.notes ?? '').trim(),
+        checkedInAt: pastTimestamp,
+        completedAt: pastTimestamp,
+      })
+      .returning();
+
+    const visit = await getVisitById(insertedVisitRows[0].id);
+    if (!visit) {
+      throw new Error('Failed to load created past visit.');
+    }
+
+    let invoice = null;
+    const totals = calculateInvoiceTotals(cleanConsultFee, cleanProcedures, input.discount ?? 0);
+    const shouldCreateInvoice = input.createPaidInvoice !== false && totals.subtotal > 0;
+
+    if (shouldCreateInvoice) {
+      const countRes = await db
+        .select({ maxId: sql<number>`coalesce(max(${invoices.id}), 0)` })
+        .from(invoices);
+      const seq = Number(countRes[0]?.maxId ?? 0) + 1;
+      const baseInvNum = `INV-${input.visitDate.replace(/-/g, '')}-${String(seq).padStart(3, '0')}`;
+      const paymentMode = (input.paymentMode ?? 'Cash').trim() || 'Cash';
+
+      const insertInvoiceValues = (invNum: string) => ({
+        invoiceNumber: invNum,
+        visitId: visit.id,
+        patientId: resolvedPatient.id,
+        department: visit.department,
+        doctorCode: visit.doctorCode,
+        items: totals.items,
+        subtotal: totals.subtotal,
+        discount: totals.discount,
+        total: totals.total,
+        paidAmount: totals.total,
+        paymentMode,
+        status: 'paid' as const,
+        createdAt: pastTimestamp,
+        paidAt: pastTimestamp,
+      });
+
+      let invRow;
+      try {
+        const invRows = await db.insert(invoices).values(insertInvoiceValues(baseInvNum)).returning();
+        invRow = invRows[0];
+      } catch (invErr) {
+        const code = (invErr as { code?: string; cause?: { code?: string } } | null)?.code
+          ?? (invErr as { cause?: { code?: string } } | null)?.cause?.code;
+        if (code === '23505') {
+          const fallbackInvNum = `${baseInvNum}-${Math.floor(100 + Math.random() * 900)}`;
+          const invRows = await db.insert(invoices).values(insertInvoiceValues(fallbackInvNum)).returning();
+          invRow = invRows[0];
+        } else {
+          throw invErr;
+        }
+      }
+
+      if (invRow) {
+        invoice = { ...invRow, patient: visit.patient, visit };
+      }
+    }
+
+    return {
+      visit,
+      patient: resolvedPatient,
+      reusedExistingPatient,
+      invoice,
+    };
+  } catch (error) {
+    throw wrapDbError('createPastVisitEntry', error);
+  }
+}
