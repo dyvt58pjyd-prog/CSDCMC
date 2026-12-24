@@ -197,7 +197,31 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       whatsappConfigured: wa.configured,
       whatsappSource: wa.source,
       receiptGenerationEnabled: settings['receiptGenerationEnabled'] === 'true',
+      skinConsultationFee:
+        settings['skinConsultationFee'] !== undefined && settings['skinConsultationFee'] !== ''
+          ? Math.max(0, Math.round(Number(settings['skinConsultationFee']) || 0))
+          : 400,
+      dentalConsultationFee:
+        settings['dentalConsultationFee'] !== undefined && settings['dentalConsultationFee'] !== ''
+          ? Math.max(0, Math.round(Number(settings['dentalConsultationFee']) || 0))
+          : 300,
     };
+  };
+
+  const resolveDepartmentConsultationFee = (
+    department: 'skin' | 'dental',
+    doctorDefaultFee: number,
+    settings: Record<string, string>,
+  ): number => {
+    const raw =
+      department === 'skin'
+        ? settings['skinConsultationFee']
+        : settings['dentalConsultationFee'];
+    if (raw !== undefined && raw !== '') {
+      const parsed = Math.round(Number(raw));
+      if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+    }
+    return doctorDefaultFee;
   };
 
   const dispatchWhatsAppBundle = async (
@@ -826,6 +850,12 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           }
         }
 
+        const clinicSettingsMap = await getClinicSettings();
+        const deptBaseFee = resolveDepartmentConsultationFee(
+          body.department,
+          doctor.defaultFee,
+          clinicSettingsMap,
+        );
         const visit = await createVisitCheckIn({
           patientId: Number(body.patientId),
           department: body.department,
@@ -834,8 +864,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           chiefComplaints: Array.isArray(body.chiefComplaints) ? body.chiefComplaints : [],
           consultationFee:
             body.visitType === 'Follow-up'
-              ? Math.round(doctor.defaultFee * 0.5)
-              : doctor.defaultFee,
+              ? Math.round(deptBaseFee * 0.5)
+              : deptBaseFee,
           notes: body.notes,
           directExamine,
         });
@@ -1088,13 +1118,18 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
 
+        const clinicSettingsMap = await getClinicSettings();
         const referralVisit = await createVisitCheckIn({
           patientId: sourceVisit.patientId,
           department: body.targetDepartment,
           doctorCode: targetDoctor.code,
           visitType: 'Referral',
           chiefComplaints: body.reason ? [body.reason] : ['Cross-Department Referral'],
-          consultationFee: targetDoctor.defaultFee,
+          consultationFee: resolveDepartmentConsultationFee(
+            body.targetDepartment,
+            targetDoctor.defaultFee,
+            clinicSettingsMap,
+          ),
           notes: `Referred by ${req.staff?.name ?? sourceVisit.doctorCode}`,
         });
         if (!referralVisit) {
@@ -1322,14 +1357,22 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(404).json({ error: 'Appointment not found' });
           return;
         }
-        const doctor = await getStaffProfileByCode(updatedAppt.doctorCode);
+        const [doctor, clinicSettingsMap] = await Promise.all([
+          getStaffProfileByCode(updatedAppt.doctorCode),
+          getClinicSettings(),
+        ]);
+        const apptDept = (updatedAppt.department === 'dental' ? 'dental' : 'skin') as 'skin' | 'dental';
         const visit = await createVisitCheckIn({
           patientId: updatedAppt.patientId,
-          department: updatedAppt.department as 'skin' | 'dental',
+          department: apptDept,
           doctorCode: updatedAppt.doctorCode,
           visitType: 'Scheduled',
           chiefComplaints: updatedAppt.reason ? [updatedAppt.reason] : [],
-          consultationFee: doctor?.defaultFee ?? 300,
+          consultationFee: resolveDepartmentConsultationFee(
+            apptDept,
+            doctor?.defaultFee ?? 300,
+            clinicSettingsMap,
+          ),
         });
         if (!visit) {
           res.status(500).json({ error: 'Failed to check in appointment' });
@@ -1919,6 +1962,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         whatsappCountryCode?: string;
         whatsappAccessToken?: string;
         receiptGenerationEnabled?: boolean;
+        skinConsultationFee?: number;
+        dentalConsultationFee?: number;
       };
       const current = await getClinicSettings();
       const updates: Record<string, string> = {};
@@ -2011,6 +2056,14 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       }
       if (body.receiptGenerationEnabled !== undefined) {
         updates['receiptGenerationEnabled'] = body.receiptGenerationEnabled ? 'true' : 'false';
+      }
+      if (body.skinConsultationFee !== undefined) {
+        const fee = Math.max(0, Math.round(Number(body.skinConsultationFee) || 0));
+        updates['skinConsultationFee'] = String(fee);
+      }
+      if (body.dentalConsultationFee !== undefined) {
+        const fee = Math.max(0, Math.round(Number(body.dentalConsultationFee) || 0));
+        updates['dentalConsultationFee'] = String(fee);
       }
       if (Object.keys(updates).length === 0) {
         res.json({ settings: buildSettingsPayload(current) });

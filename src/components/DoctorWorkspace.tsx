@@ -158,6 +158,7 @@ interface DoctorWorkspaceProps {
   onOpenPrintRx: (visit: VisitRecord) => void;
   onOpenPrintReceipt?: (visit: VisitRecord, invoice: InvoiceRecord) => void;
   receiptGenerationEnabled?: boolean;
+  departmentFees?: { skin: number; dental: number };
   externalEditVisit?: VisitRecord | null;
   onClearExternalEditVisit?: () => void;
   focusVisitId?: number | null;
@@ -188,6 +189,7 @@ export function DoctorWorkspace({
   onOpenPrintRx,
   onOpenPrintReceipt,
   receiptGenerationEnabled = false,
+  departmentFees,
   externalEditVisit,
   onClearExternalEditVisit,
   focusVisitId,
@@ -2132,6 +2134,7 @@ export function DoctorWorkspace({
           appointments={appointments}
           lockedDepartment={dept}
           receiptGenerationEnabled={receiptGenerationEnabled}
+          departmentFees={departmentFees}
           onFetchPatientHistory={onFetchPatientHistory}
           onUpdatePatient={onUpdatePatient}
           onOpenPrintRx={onOpenPrintRx}

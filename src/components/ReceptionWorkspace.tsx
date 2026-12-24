@@ -104,6 +104,7 @@ interface ReceptionWorkspaceProps {
   onOpenPrintRx: (visit: VisitRecord) => void;
   onOpenPrintReceipt?: (visit: VisitRecord, invoice: InvoiceRecord) => void;
   receiptGenerationEnabled?: boolean;
+  departmentFees?: { skin: number; dental: number };
 }
 
 export function ReceptionWorkspace({
@@ -126,6 +127,7 @@ export function ReceptionWorkspace({
   onOpenPrintRx,
   onOpenPrintReceipt,
   receiptGenerationEnabled = false,
+  departmentFees,
 }: ReceptionWorkspaceProps) {
   const doctors = useMemo(
     () => staffList.filter((s) => s.role === 'doctor' && s.isActive),
@@ -775,6 +777,7 @@ export function ReceptionWorkspace({
           visits={visits}
           appointments={appointments}
           receiptGenerationEnabled={receiptGenerationEnabled}
+          departmentFees={departmentFees}
           onFetchPatientHistory={onFetchPatientHistory}
           onUpdatePatient={onUpdatePatient}
           onOpenPrintRx={onOpenPrintRx}

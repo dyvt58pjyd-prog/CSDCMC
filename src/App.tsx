@@ -181,6 +181,10 @@ export default function App() {
   const [focusDoctorVisitId, setFocusDoctorVisitId] = useState<number | null>(null);
   const [externalEditVisit, setExternalEditVisit] = useState<VisitRecord | null>(null);
   const [receiptGenerationEnabled, setReceiptGenerationEnabled] = useState(false);
+  const [departmentFees, setDepartmentFees] = useState<{ skin: number; dental: number }>({
+    skin: 400,
+    dental: 300,
+  });
   const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -240,9 +244,19 @@ export default function App() {
       headers: { Authorization: `Bearer ${staffToken}` },
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { settings?: { receiptGenerationEnabled?: boolean } } | null) => {
+      .then((data: {
+        settings?: {
+          receiptGenerationEnabled?: boolean;
+          skinConsultationFee?: number;
+          dentalConsultationFee?: number;
+        };
+      } | null) => {
         if (!cancelled && data?.settings) {
           setReceiptGenerationEnabled(Boolean(data.settings.receiptGenerationEnabled));
+          setDepartmentFees({
+            skin: data.settings.skinConsultationFee ?? 400,
+            dental: data.settings.dentalConsultationFee ?? 300,
+          });
         }
       })
       .catch(() => {
@@ -607,8 +621,16 @@ export default function App() {
     (event: { type: string; payload: unknown }) => {
       if (!event.payload) return;
       if (event.type === 'settings:updated') {
-        const s = event.payload as { receiptGenerationEnabled?: boolean };
+        const s = event.payload as {
+          receiptGenerationEnabled?: boolean;
+          skinConsultationFee?: number;
+          dentalConsultationFee?: number;
+        };
         setReceiptGenerationEnabled(Boolean(s.receiptGenerationEnabled));
+        setDepartmentFees({
+          skin: s.skinConsultationFee ?? 400,
+          dental: s.dentalConsultationFee ?? 300,
+        });
         return;
       }
       if (event.type === 'visit:created' || event.type === 'visit:updated') {
@@ -1408,6 +1430,7 @@ export default function App() {
                 : undefined
             }
             receiptGenerationEnabled={receiptGenerationEnabled}
+            departmentFees={departmentFees}
             onFetchPatientHistory={fetchPatientHistory}
             onUpdatePatient={updatePatientRecord}
             onDeletePatient={activeStaff.role === 'super_admin' ? deletePatientRecord : undefined}
@@ -1617,6 +1640,7 @@ export default function App() {
                 : undefined
             }
             receiptGenerationEnabled={receiptGenerationEnabled}
+            departmentFees={departmentFees}
             externalEditVisit={externalEditVisit}
             onClearExternalEditVisit={() => setExternalEditVisit(null)}
             focusVisitId={focusDoctorVisitId}
@@ -1732,6 +1756,7 @@ export default function App() {
                 : undefined
             }
             receiptGenerationEnabled={receiptGenerationEnabled}
+            departmentFees={departmentFees}
           />
         )}
 

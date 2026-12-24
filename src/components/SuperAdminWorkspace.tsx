@@ -185,6 +185,8 @@ export function SuperAdminWorkspace({
   const [tvNotice, setTvNotice] = useState('');
   const [tvNoticeMarathi, setTvNoticeMarathi] = useState('');
   const [receiptGenerationEnabled, setReceiptGenerationEnabled] = useState(false);
+  const [skinConsultationFee, setSkinConsultationFee] = useState('400');
+  const [dentalConsultationFee, setDentalConsultationFee] = useState('300');
   const [whatsappAutoSend, setWhatsappAutoSend] = useState(true);
   const [whatsappPhoneNumberId, setWhatsappPhoneNumberId] = useState('');
   const [whatsappCountryCode, setWhatsappCountryCode] = useState('91');
@@ -271,6 +273,8 @@ export function SuperAdminWorkspace({
             whatsappConfigured?: boolean;
             whatsappSource?: 'env' | 'settings' | 'none';
             receiptGenerationEnabled?: boolean;
+            skinConsultationFee?: number;
+            dentalConsultationFee?: number;
           };
         };
         setUpiId(data.settings?.upiId ?? '');
@@ -285,6 +289,8 @@ export function SuperAdminWorkspace({
         setWhatsappConfigured(Boolean(data.settings?.whatsappConfigured));
         setWhatsappSource(data.settings?.whatsappSource ?? 'none');
         setReceiptGenerationEnabled(Boolean(data.settings?.receiptGenerationEnabled));
+        setSkinConsultationFee(String(data.settings?.skinConsultationFee ?? 400));
+        setDentalConsultationFee(String(data.settings?.dentalConsultationFee ?? 300));
       }
     } finally {
       setLoadingSettings(false);
@@ -430,6 +436,8 @@ export function SuperAdminWorkspace({
           whatsappCountryCode: whatsappCountryCode.trim() || '91',
           ...(whatsappAccessToken.trim() ? { whatsappAccessToken: whatsappAccessToken.trim() } : {}),
           receiptGenerationEnabled,
+          skinConsultationFee: Math.max(0, Math.round(Number(skinConsultationFee) || 0)),
+          dentalConsultationFee: Math.max(0, Math.round(Number(dentalConsultationFee) || 0)),
         }),
       });
       const data = (await res.json()) as {
@@ -446,6 +454,8 @@ export function SuperAdminWorkspace({
           whatsappConfigured?: boolean;
           whatsappSource?: 'env' | 'settings' | 'none';
           receiptGenerationEnabled?: boolean;
+          skinConsultationFee?: number;
+          dentalConsultationFee?: number;
         };
         error?: string;
       };
@@ -462,6 +472,8 @@ export function SuperAdminWorkspace({
       setWhatsappConfigured(Boolean(data.settings?.whatsappConfigured));
       setWhatsappSource(data.settings?.whatsappSource ?? 'none');
       setReceiptGenerationEnabled(Boolean(data.settings?.receiptGenerationEnabled));
+      setSkinConsultationFee(String(data.settings?.skinConsultationFee ?? 400));
+      setDentalConsultationFee(String(data.settings?.dentalConsultationFee ?? 300));
       setWhatsappAccessToken('');
       setUpiFeedback('Settings saved. UPI QR, TV ticker, and WhatsApp auto-send updated.');
       void loadAuditLogs();
@@ -759,6 +771,46 @@ export function SuperAdminWorkspace({
                   <p className="text-[11px] text-slate-500 mt-1">
                     Leave empty to use the default welcome message on the TV.
                   </p>
+                </div>
+              </div>
+
+              {/* Department Consultation Fees */}
+              <div className="pt-4 mt-2 border-t border-slate-200 space-y-3">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900">
+                    Department Consultation Fees (Separate per Department)
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Default consultation fee charged at check-in, appointments, and past entries for each department (Follow-ups automatically apply 50%).
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="skin-consult-fee" className="block font-medium text-slate-700 mb-1">
+                      Skin &amp; Cosmetology Consultation Fee (₹)
+                    </label>
+                    <input
+                      id="skin-consult-fee"
+                      type="number"
+                      min={0}
+                      value={skinConsultationFee}
+                      onChange={(e) => setSkinConsultationFee(e.target.value)}
+                      className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="dental-consult-fee" className="block font-medium text-slate-700 mb-1">
+                      Dental Consultation Fee (₹)
+                    </label>
+                    <input
+                      id="dental-consult-fee"
+                      type="number"
+                      min={0}
+                      value={dentalConsultationFee}
+                      onChange={(e) => setDentalConsultationFee(e.target.value)}
+                      className="w-full min-h-[42px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                    />
+                  </div>
                 </div>
               </div>
 

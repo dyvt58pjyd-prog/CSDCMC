@@ -25,6 +25,7 @@ interface PastEntriesModalProps {
   patients: PatientRecord[];
   lockedDepartment?: 'skin' | 'dental';
   receiptGenerationEnabled?: boolean;
+  departmentFees?: { skin: number; dental: number };
   staffFetch: (input: string, init?: RequestInit) => Promise<Response>;
   onEntrySaved?: (visitDate: string) => void;
 }
@@ -228,6 +229,7 @@ export function PastEntriesModal({
   patients,
   lockedDepartment,
   receiptGenerationEnabled = false,
+  departmentFees = { skin: 400, dental: 300 },
   staffFetch,
   onEntrySaved,
 }: PastEntriesModalProps) {
@@ -253,7 +255,9 @@ export function PastEntriesModal({
 
   const [diagnosisInput, setDiagnosisInput] = useState('');
   const [diagnosisList, setDiagnosisList] = useState<string[]>([]);
-  const [consultationFee, setConsultationFee] = useState('300');
+  const [consultationFee, setConsultationFee] = useState(
+    String(departmentFees[lockedDepartment ?? 'skin']),
+  );
   const [procedures, setProcedures] = useState<ProcedureDraft[]>([
     { name: '', fee: '', tooth: '' },
   ]);
@@ -334,6 +338,7 @@ export function PastEntriesModal({
     if (!DOCTORS_BY_DEPT[nextDept].includes(doctorCode)) {
       setDoctorCode(DOCTORS_BY_DEPT[nextDept][0]);
     }
+    setConsultationFee(String(departmentFees[nextDept]));
   };
 
   const handleAddDiagnosis = () => {

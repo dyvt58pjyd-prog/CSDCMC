@@ -71,6 +71,7 @@ interface PatientDirectoryTabProps {
   appointments?: AppointmentRecord[];
   lockedDepartment?: 'skin' | 'dental';
   receiptGenerationEnabled?: boolean;
+  departmentFees?: { skin: number; dental: number };
   onFetchPatientHistory: (patientId: number) => Promise<PatientFullRecord>;
   onUpdatePatient: (
     id: number,
@@ -94,6 +95,7 @@ export function PatientDirectoryTab({
   appointments = [],
   lockedDepartment,
   receiptGenerationEnabled = false,
+  departmentFees,
   onFetchPatientHistory,
   onUpdatePatient,
   onDeletePatient,
@@ -1175,6 +1177,7 @@ export function PatientDirectoryTab({
         patients={patients}
         lockedDepartment={lockedDepartment}
         receiptGenerationEnabled={receiptGenerationEnabled}
+        departmentFees={departmentFees}
         staffFetch={directoryStaffFetch}
         onEntrySaved={(savedDate) => {
           if (visitDate === savedDate) {
