@@ -155,7 +155,7 @@ export function BeforeAfterPhotosPanel({
       const data = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(data.error || 'Upload failed');
       setSuccessMsg(
-        `${label} photo saved (${formatSize(prepared.sizeBytes)}${prepared.wasCompressed ? ', compressed ≤ 2 MB' : ''}).`,
+        `${label} photo saved (${formatSize(prepared.sizeBytes)}${prepared.wasCompressed ? ', compressed ≤ 1.5 MB' : ''}).`,
       );
       await loadPhotos();
     } catch (err) {
@@ -374,7 +374,7 @@ export function BeforeAfterPhotosPanel({
             {department === 'dental' ? 'Dental' : 'Skin'} Before / After &amp; Examination Photos
           </h4>
           <p className="text-[11px] text-slate-500">
-            Upload from camera or gallery — auto-compressed to <strong>≤ 2 MB</strong>.
+            Upload from camera or gallery — auto-compressed to <strong>≤ 1.5 MB</strong>.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">

@@ -121,8 +121,8 @@ export function PatientAttachmentsPanel({ patientId }: PatientAttachmentsPanelPr
       setError('Only image files and PDF reports are allowed.');
       return;
     }
-    if (file.size > MAX_BYTES) {
-      setError('File is too large. Maximum size is 8 MB.');
+    if (isPdf && file.size > MAX_BYTES) {
+      setError('PDF file is too large. Maximum size is 8 MB.');
       return;
     }
     setUploading(true);

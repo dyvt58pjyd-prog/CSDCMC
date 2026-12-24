@@ -78,14 +78,17 @@ export function PrescriptionUploadsBox({ patientId }: PrescriptionUploadsBoxProp
       setError('Only photo (JPG/PNG/WEBP) or PDF files are allowed.');
       return;
     }
-    if (file.size > MAX_BYTES) {
-      setError('File is too large. Maximum size is 8 MB.');
+    if (isPdf && file.size > MAX_BYTES) {
+      setError('PDF file is too large. Maximum size is 8 MB.');
       return;
     }
 
     setUploading(true);
     try {
       const compressed = await compressImageTo2Mb(file);
+      if (compressed.sizeBytes > MAX_BYTES) {
+        throw new Error('File is too large after compression. Maximum size is 8 MB.');
+      }
       const res = await fetch(`/api/patients/${patientId}/attachments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
@@ -134,7 +137,7 @@ export function PrescriptionUploadsBox({ patientId }: PrescriptionUploadsBoxProp
             Uploaded Paper Prescriptions ({items.length})
           </h4>
           <p className="text-[11px] text-slate-500">
-            Upload a photo or scan of the handwritten paper prescription to view anytime.
+            Upload a photo or scan of the handwritten paper prescription (photos auto-compressed to ≤ 1.5 MB).
           </p>
         </div>
         <div>

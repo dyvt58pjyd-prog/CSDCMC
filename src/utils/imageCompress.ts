@@ -1,4 +1,4 @@
-export const MAX_COMPRESSED_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB
+export const MAX_COMPRESSED_IMAGE_BYTES = Math.round(1.5 * 1024 * 1024); // 1.5 MB
 
 export interface CompressedUploadPayload {
   dataBase64: string;
@@ -22,7 +22,7 @@ function canvasToJpegBlob(canvas: HTMLCanvasElement, quality: number): Promise<B
 }
 
 /**
- * Compresses any browser-decodable image so its final size is strictly <= 2 MB (target).
+ * Compresses any browser-decodable image so its final size is strictly <= 1.5 MB (target).
  * Non-image files (e.g. PDFs) pass through unchanged.
  */
 export async function compressImageTo2Mb(
