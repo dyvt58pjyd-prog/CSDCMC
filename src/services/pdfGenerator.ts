@@ -249,7 +249,10 @@ function drawLetterhead(
   }
 
   const sectionLabel = visit.department === 'skin' ? 'Skin OPD' : 'Dental OPD';
-  const tokenText = `${sectionLabel}  |  Token ${formatToken(visit.department, visit.tokenNumber)}`;
+  const tokenText =
+    visit.tokenNumber > 0
+      ? `${sectionLabel}  |  Token ${formatToken(visit.department, visit.tokenNumber)}`
+      : `${sectionLabel}  |  Direct Walk-in`;
   const pillW = Math.min(rightW, 138);
   const pillX = rightX + rightW - pillW;
   const pillY = doc.y + 4;

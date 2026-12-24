@@ -178,6 +178,7 @@ export default function App() {
   const [showProfilesModal, setShowProfilesModal] = useState(false);
   const [showCertificatesModal, setShowCertificatesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
+  const [focusDoctorVisitId, setFocusDoctorVisitId] = useState<number | null>(null);
   const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('workspace');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -1570,6 +1571,8 @@ export default function App() {
             onOpenPrintReceipt={(visit, invoice) =>
               setPrintState({ mode: 'receipt', visit, invoice })
             }
+            focusVisitId={focusDoctorVisitId}
+            onFocusVisitHandled={() => setFocusDoctorVisitId(null)}
           />
         )}
 
@@ -1837,10 +1840,24 @@ export default function App() {
             }
             setClinicData((prev) => {
               if (!prev) return prev;
-              if (prev.visits.some((v) => v.id === data.visit!.id)) return prev;
-              return { ...prev, visits: [...prev.visits, data.visit!] };
+              const nextVisits = prev.visits.map((v) =>
+                v.id !== data.visit!.id &&
+                v.doctorCode === data.visit!.doctorCode &&
+                data.visit!.status === 'in_consultation' &&
+                v.status === 'in_consultation'
+                  ? { ...v, status: 'waiting' as const }
+                  : v,
+              );
+              if (nextVisits.some((v) => v.id === data.visit!.id)) return { ...prev, visits: nextVisits };
+              return { ...prev, visits: [...nextVisits, data.visit!] };
             });
             return data.visit;
+          }}
+          onVisitStarted={(visit) => {
+            setFocusDoctorVisitId(visit.id);
+            setDoctorDeskTab(null);
+            setPractoView('workspace');
+            navigateToPath('/doctor/consult');
           }}
           onSettleInvoice={async (invoiceId, payload) => {
             const res = await staffFetch(`/api/invoices/${invoiceId}/pay`, {

@@ -47,7 +47,9 @@ interface DoctorSelfDeskPanelProps {
     doctorCode: string;
     visitType?: string;
     consultationFee?: number;
+    directExamine?: boolean;
   }) => Promise<VisitRecord>;
+  onVisitStarted?: (visit: VisitRecord) => void;
   onSettleInvoice: (
     invoiceId: number,
     payload: { discount: number; paidAmount: number; paymentMode: string },
@@ -67,6 +69,7 @@ export function DoctorSelfDeskPanel({
   onClose,
   onCreatePatient,
   onCheckIn,
+  onVisitStarted,
   onSettleInvoice,
   onOpenPrintReceipt,
   onOpenPrintRx,
@@ -152,10 +155,19 @@ export function DoctorSelfDeskPanel({
           doctorCode: doctor.code,
           visitType,
           consultationFee: defaultFee,
+          directExamine: true,
         });
+        setFullName('');
+        setAge('');
+        setPhone('');
+        setAllergies('');
+        if (onVisitStarted) {
+          onVisitStarted(visit);
+          return;
+        }
         setRegisterMsg({
           kind: 'ok',
-          text: `${reusedExisting ? 'Found existing' : 'Registered'} ${patient.fullName} & checked in! Token ${formatToken(visit.department, visit.tokenNumber)}.`,
+          text: `${reusedExisting ? 'Found existing' : 'Registered'} ${patient.fullName} — opened directly for examination (no token).`,
         });
       } else {
         setRegisterMsg({
@@ -187,12 +199,17 @@ export function DoctorSelfDeskPanel({
         doctorCode: doctor.code,
         visitType: 'Follow-up',
         consultationFee: defaultFee,
-      });
-      setRegisterMsg({
-        kind: 'ok',
-        text: `Checked in ${p.fullName}! Token ${formatToken(visit.department, visit.tokenNumber)}.`,
+        directExamine: true,
       });
       setSearchQuery('');
+      if (onVisitStarted) {
+        onVisitStarted(visit);
+        return;
+      }
+      setRegisterMsg({
+        kind: 'ok',
+        text: `Opened ${p.fullName} directly for examination (no token).`,
+      });
     } catch (err) {
       setRegisterMsg({
         kind: 'err',
@@ -246,7 +263,7 @@ export function DoctorSelfDeskPanel({
           <div>
             <h2 className="text-base font-bold leading-tight">Doctor Self-Desk (Reception Mode)</h2>
             <p className="text-[11px] text-white/75">
-              Register patients, issue tokens, and collect payments directly when reception is away
+              Register patients for direct examination (no token) and collect payments when reception is away
             </p>
           </div>
           <button
@@ -334,7 +351,7 @@ export function DoctorSelfDeskPanel({
                           onClick={() => void handleQuickCheckInExisting(p)}
                           className="px-3 py-1.5 rounded-lg bg-[#199fd9] hover:bg-[#1289be] text-white font-bold text-[11px]"
                         >
-                          Check In
+                          Examine Now
                         </button>
                       </div>
                     ))}
@@ -345,9 +362,9 @@ export function DoctorSelfDeskPanel({
               {/* New Patient Form */}
               <form onSubmit={handleRegisterAndCheckIn} className="space-y-3">
                 <div>
-                  <h3 className="text-xs font-bold uppercase text-slate-500">Quick Check-In Token / Register Patient</h3>
+                  <h3 className="text-xs font-bold uppercase text-slate-500">Direct Examination / Register Patient</h3>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Every check-in automatically registers &amp; saves the patient permanently so you can view their records anytime.
+                    Patients registered by the doctor go straight to examination without a token and are saved permanently.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -434,7 +451,7 @@ export function DoctorSelfDeskPanel({
                     onChange={(e) => setAutoCheckIn(e.target.checked)}
                     className="rounded border-slate-300 text-[#199fd9]"
                   />
-                  Auto-issue OPD token &amp; save to records (Fee: ₹{defaultFee})
+                  Start examination directly (no token) &amp; save to records (Fee: ₹{defaultFee})
                 </label>
 
                 <div className="flex justify-end gap-2 pt-2">
@@ -453,7 +470,7 @@ export function DoctorSelfDeskPanel({
                     {registerBusy
                       ? 'Saving...'
                       : autoCheckIn
-                        ? 'Register & Check In'
+                        ? 'Register & Examine Now'
                         : 'Register Patient'}
                   </button>
                 </div>

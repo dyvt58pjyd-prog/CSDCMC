@@ -795,6 +795,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           visitType?: string;
           chiefComplaints?: string[];
           notes?: string;
+          directExamine?: boolean;
         };
 
         if (!body.patientId || !body.department || !body.doctorCode) {
@@ -808,6 +809,20 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
 
+        const directExamine = req.staff?.role === 'doctor' && body.directExamine !== false;
+
+        if (directExamine) {
+          const sameDayVisits = await listVisits(getTodayYmd());
+          for (const other of sameDayVisits) {
+            if (other.doctorCode === doctor.code && other.status === 'in_consultation') {
+              const movedBack = await updateVisitConsultation(other.id, { status: 'waiting' });
+              if (movedBack) {
+                broadcastEvent('visit:updated', movedBack);
+              }
+            }
+          }
+        }
+
         const visit = await createVisitCheckIn({
           patientId: Number(body.patientId),
           department: body.department,
@@ -819,6 +834,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
               ? Math.round(doctor.defaultFee * 0.5)
               : doctor.defaultFee,
           notes: body.notes,
+          directExamine,
         });
         if (!visit) {
           res.status(500).json({ error: 'Failed to check in patient' });
@@ -835,7 +851,9 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           'create',
           'visit',
           visit.id,
-          `Checked in token ${formatToken(visit.department, visit.tokenNumber)} for ${visit.patient.fullName} (${visit.doctorCode}, fee ₹${visit.consultationFee}).`,
+          directExamine
+            ? `Direct examination started for ${visit.patient.fullName} (no token, ${visit.doctorCode}, fee ₹${visit.consultationFee}).`
+            : `Checked in token ${formatToken(visit.department, visit.tokenNumber)} for ${visit.patient.fullName} (${visit.doctorCode}, fee ₹${visit.consultationFee}).`,
         );
         res.status(201).json({ visit });
       } catch (error) {
@@ -1590,7 +1608,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         .map((doc) => {
           const docVisits = todayVisits.filter((v) => v.doctorCode === doc.code);
           const current = docVisits.find((v) => v.status === 'in_consultation') ?? null;
-          const allWaiting = docVisits.filter((v) => v.status === 'waiting');
+          const allWaiting = docVisits.filter((v) => v.status === 'waiting' && v.tokenNumber > 0);
           const waiting = allWaiting.slice(0, 6);
           const firstName = (current?.patientName ?? '').trim().split(/\s+/)[0] || null;
           const waitingCount = allWaiting.length;
@@ -1599,7 +1617,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             name: doc.name,
             credentials: doc.credentials,
             department: doc.department,
-            currentToken: current?.tokenNumber ?? null,
+            currentToken: current && current.tokenNumber > 0 ? current.tokenNumber : null,
             currentPatientName: firstName,
             waitingTokens: waiting.map((v) => v.tokenNumber),
             waitingCount,

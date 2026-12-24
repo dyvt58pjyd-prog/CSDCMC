@@ -408,15 +408,19 @@ export async function createVisitCheckIn(input: {
   chiefComplaints?: string[];
   consultationFee: number;
   notes?: string;
+  directExamine?: boolean;
 }) {
   try {
     const today = getTodayYmd();
-    const maxTokenRes = await db
-      .select({ maxTok: sql<number>`coalesce(max(${visits.tokenNumber}), 0)` })
-      .from(visits)
-      .where(and(eq(visits.visitDate, today), eq(visits.department, input.department)));
+    let nextToken = 0;
+    if (!input.directExamine) {
+      const maxTokenRes = await db
+        .select({ maxTok: sql<number>`coalesce(max(${visits.tokenNumber}), 0)` })
+        .from(visits)
+        .where(and(eq(visits.visitDate, today), eq(visits.department, input.department)));
 
-    const nextToken = Number(maxTokenRes[0]?.maxTok ?? 0) + 1;
+      nextToken = Number(maxTokenRes[0]?.maxTok ?? 0) + 1;
+    }
 
     const inserted = await db
       .insert(visits)
@@ -427,7 +431,7 @@ export async function createVisitCheckIn(input: {
         department: input.department,
         doctorCode: input.doctorCode,
         visitType: input.visitType || 'New',
-        status: 'waiting',
+        status: input.directExamine ? 'in_consultation' : 'waiting',
         chiefComplaints: input.chiefComplaints ?? [],
         clinicalFindings: {},
         diagnosis: [],

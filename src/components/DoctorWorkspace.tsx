@@ -155,6 +155,8 @@ interface DoctorWorkspaceProps {
   }>;
   onOpenPrintRx: (visit: VisitRecord) => void;
   onOpenPrintReceipt: (visit: VisitRecord, invoice: InvoiceRecord) => void;
+  focusVisitId?: number | null;
+  onFocusVisitHandled?: () => void;
 }
 
 export function DoctorWorkspace({
@@ -180,6 +182,8 @@ export function DoctorWorkspace({
   onGenerateCareSheet,
   onOpenPrintRx,
   onOpenPrintReceipt,
+  focusVisitId,
+  onFocusVisitHandled,
 }: DoctorWorkspaceProps) {
   const dept: Department = staff.department === 'dental' ? 'dental' : 'skin';
   const isDental = dept === 'dental';
@@ -220,6 +224,14 @@ export function DoctorWorkspace({
 
   const [queueFilter, setQueueFilter] = useState<'mine' | 'all_dept'>('mine');
   const [selectedVisitId, setSelectedVisitId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!focusVisitId) return;
+    setSelectedVisitId(focusVisitId);
+    setMainTab('opd');
+    setMobileOpdPane('consult');
+    onFocusVisitHandled?.();
+  }, [focusVisitId, onFocusVisitHandled]);
 
   // Consultation Draft
   const [complaints, setComplaints] = useState<string[]>([]);
@@ -496,8 +508,14 @@ export function DoctorWorkspace({
         doctorCode: staff.code,
       });
       setSelectedVisitId(visit.id);
+      const label =
+        visit.tokenNumber > 0
+          ? `Token ${formatToken(visit.department, visit.tokenNumber)}`
+          : visit.patient.fullName;
       setToast(
-        `Token ${formatToken(visit.department, visit.tokenNumber)} is now in the cabin for examination. ${visit.patient.fullName.split(/\s+/)[0]} is shown on the TV display.`,
+        visit.tokenNumber > 0
+          ? `${label} is now in the cabin for examination. ${visit.patient.fullName.split(/\s+/)[0]} is shown on the TV display.`
+          : `${label} is now in examination (direct walk-in).`,
       );
       goToPage('consult');
     } catch (err) {
@@ -520,9 +538,11 @@ export function DoctorWorkspace({
         setSelectedVisitId(null);
       }
       setRejectTarget(null);
-      setToast(
-        `Token ${formatToken(rejectedVisit.department, rejectedVisit.tokenNumber)} (${rejectedVisit.patient.fullName}) rejected and removed from the waiting list.`,
-      );
+      const label =
+        rejectedVisit.tokenNumber > 0
+          ? `Token ${formatToken(rejectedVisit.department, rejectedVisit.tokenNumber)} (${rejectedVisit.patient.fullName})`
+          : rejectedVisit.patient.fullName;
+      setToast(`${label} rejected and removed from the waiting list.`);
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'Unable to reject patient');
     } finally {
@@ -549,13 +569,17 @@ export function DoctorWorkspace({
         notes,
         sendToBilling,
       });
+      const updatedLabel =
+        updated.tokenNumber > 0
+          ? `Token ${formatToken(updated.department, updated.tokenNumber)} (${updated.patient.fullName})`
+          : updated.patient.fullName;
       if (sendToBilling) {
         setSelectedVisitId(null);
         try {
           await onSendAlert({
             targetRole: 'reception',
             alertType: 'urgent',
-            message: `Token ${formatToken(updated.department, updated.tokenNumber)} (${updated.patient.fullName}) is sent to billing. Please send the next patient.`,
+            message: `${updatedLabel} is sent to billing. Please send the next patient.`,
           });
         } catch {
           // Billing is already saved; alert failure must not undo it.
@@ -563,7 +587,7 @@ export function DoctorWorkspace({
       }
       setToast(
         sendToBilling
-          ? `Token ${formatToken(updated.department, updated.tokenNumber)} sent to Reception Billing!`
+          ? `${updatedLabel} sent to Reception Billing!`
           : 'Consultation draft saved to Neon Postgres.',
       );
     } finally {

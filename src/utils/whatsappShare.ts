@@ -31,7 +31,9 @@ export function buildPrescriptionWhatsAppMessage(params: {
     '',
     `*PRESCRIPTION (Rx)*`,
     `Patient: ${visit.patient.fullName} (${visit.patient.age}y/${visit.patient.gender})`,
-    `UHID: ${visit.patient.uhid} | Token: ${formatToken(visit.department, visit.tokenNumber)}`,
+    visit.tokenNumber > 0
+      ? `UHID: ${visit.patient.uhid} | Token: ${formatToken(visit.department, visit.tokenNumber)}`
+      : `UHID: ${visit.patient.uhid} | Direct Walk-in`,
     `Date: ${visit.visitDate}`,
     ...(doctor ? [`Doctor: ${doctor.name}`] : []),
   ];

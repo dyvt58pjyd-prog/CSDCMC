@@ -79,6 +79,7 @@ export function getTodayYmd(now: Date = new Date()): string {
 }
 
 export function formatToken(department: string, tokenNumber: number): string {
+  if (!tokenNumber || tokenNumber <= 0) return 'Direct';
   const prefix = department === 'skin' ? 'S' : 'D';
   return `${prefix}-${String(tokenNumber).padStart(2, '0')}`;
 }
