@@ -179,7 +179,7 @@ export default function App() {
   const [showCertificatesModal, setShowCertificatesModal] = useState(false);
   const [doctorDeskTab, setDoctorDeskTab] = useState<'register' | 'billing' | null>(null);
   const [focusDoctorVisitId, setFocusDoctorVisitId] = useState<number | null>(null);
-  const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('workspace');
+  const [practoView, setPractoView] = useState<'dashboard' | 'workspace' | 'calendar' | 'patients' | 'reports' | 'communications'>('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('clinic_sidebar_collapsed') === '1';
@@ -376,7 +376,7 @@ export default function App() {
       ) {
         setPractoView(pv);
       } else {
-        setPractoView('workspace');
+        setPractoView('dashboard');
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -759,6 +759,7 @@ export default function App() {
     persistSession(data.staffToken, data.staff);
     setActiveStaff(data.staff);
     setStaffToken(data.staffToken);
+    setPractoView('dashboard');
     navigateToPath(getDefaultPathForRole(data.staff.role));
     await loadWorkspace(data.staffToken);
   };
@@ -783,6 +784,7 @@ export default function App() {
     persistSession(data.staffToken, data.staff);
     setActiveStaff(data.staff);
     setStaffToken(data.staffToken);
+    setPractoView('dashboard');
     navigateToPath(getDefaultPathForRole(data.staff.role));
     await loadWorkspace(data.staffToken);
   };
