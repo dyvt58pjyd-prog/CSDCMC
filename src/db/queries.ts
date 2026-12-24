@@ -317,6 +317,83 @@ export async function deletePatientCascade(id: number) {
   }
 }
 
+export async function mergePatients(primaryId: number, duplicateId: number) {
+  try {
+    if (primaryId === duplicateId) {
+      throw new Error('Cannot merge a patient record into itself.');
+    }
+    return await db.transaction(async (tx) => {
+      const [primaryRows, dupRows] = await Promise.all([
+        tx.select().from(patients).where(eq(patients.id, primaryId)).limit(1),
+        tx.select().from(patients).where(eq(patients.id, duplicateId)).limit(1),
+      ]);
+      const primary = primaryRows[0];
+      const dup = dupRows[0];
+      if (!primary || !dup) {
+        throw new Error('One or both patient records were not found.');
+      }
+
+      const patch: Partial<{
+        phone: string;
+        address: string;
+        allergies: string;
+        bloodGroup: string;
+        medicalHistory: string;
+      }> = {
+        ...(!primary.phone && dup.phone ? { phone: dup.phone } : {}),
+        ...(!primary.address && dup.address ? { address: dup.address } : {}),
+        ...(!primary.allergies && dup.allergies ? { allergies: dup.allergies } : {}),
+        ...(!primary.bloodGroup && dup.bloodGroup ? { bloodGroup: dup.bloodGroup } : {}),
+        ...(!primary.medicalHistory && dup.medicalHistory
+          ? { medicalHistory: dup.medicalHistory }
+          : {}),
+      };
+
+      let updatedPrimary = primary;
+      if (Object.keys(patch).length > 0) {
+        const res = await tx
+          .update(patients)
+          .set(patch)
+          .where(eq(patients.id, primaryId))
+          .returning();
+        if (res[0]) updatedPrimary = res[0];
+      }
+
+      await tx.update(visits).set({ patientId: primaryId }).where(eq(visits.patientId, duplicateId));
+      await tx.update(invoices).set({ patientId: primaryId }).where(eq(invoices.patientId, duplicateId));
+      await tx
+        .update(appointments)
+        .set({ patientId: primaryId })
+        .where(eq(appointments.patientId, duplicateId));
+      await tx
+        .update(patientAttachments)
+        .set({ patientId: primaryId })
+        .where(eq(patientAttachments.patientId, duplicateId));
+      await tx
+        .update(whatsappLogs)
+        .set({ patientId: primaryId })
+        .where(eq(whatsappLogs.patientId, duplicateId));
+
+      for (const table of ['lab_orders', 'consent_forms', 'patient_communications']) {
+        const regRes = await tx.execute(sql.raw(`SELECT to_regclass('public.${table}') AS reg`));
+        const regRow = (regRes as unknown as { rows?: Array<{ reg?: string | null }> }).rows?.[0];
+        if (regRow?.reg) {
+          await tx.execute(
+            sql.raw(
+              `UPDATE ${table} SET patient_id = ${Number(primaryId)} WHERE patient_id = ${Number(duplicateId)}`,
+            ),
+          );
+        }
+      }
+
+      await tx.delete(patients).where(eq(patients.id, duplicateId));
+      return { primary: updatedPrimary, mergedId: duplicateId, mergedUhid: dup.uhid };
+    });
+  } catch (error) {
+    throw wrapDbError('mergePatients', error);
+  }
+}
+
 export async function listVisits(date?: string) {
   try {
     const targetDate = date || getTodayYmd();

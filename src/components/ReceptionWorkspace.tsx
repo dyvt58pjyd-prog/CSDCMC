@@ -621,8 +621,25 @@ export function ReceptionWorkspace({
                           {formatToken(v.department, v.tokenNumber)}
                         </span>
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-slate-900 truncate">
-                            {v.patient.fullName}
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-bold text-slate-900 truncate">
+                              {v.patient.fullName}
+                            </span>
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase shrink-0 ${
+                                v.visitType === 'Scheduled'
+                                  ? 'bg-sky-100 text-sky-800'
+                                  : v.visitType === 'Referral'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {v.visitType === 'Scheduled'
+                                ? 'Booked'
+                                : v.visitType === 'Referral'
+                                  ? 'Referral'
+                                  : 'Walk-In'}
+                            </span>
                           </div>
                           <div className="text-xs text-slate-500 truncate">
                             {getDoctorShortName(v.doctorCode)} · {v.patient.phone} · {v.patient.city}

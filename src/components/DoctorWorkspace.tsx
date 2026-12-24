@@ -12,6 +12,7 @@ import {
   QrCode,
   Receipt,
   Sparkles,
+  Star,
   Stethoscope,
   Trash2,
   Tv,
@@ -320,6 +321,67 @@ export function DoctorWorkspace({
   useEffect(() => {
     setLocalTemplates(templates);
   }, [templates]);
+
+  const [favouriteMeds, setFavouriteMeds] = useState<PrescriptionItem[]>([]);
+  const resolvedStaffFetch = useMemo(
+    () =>
+      staffFetch ??
+      ((input: string, init: RequestInit = {}) => {
+        const headers = new Headers(init.headers);
+        try {
+          const token =
+            window.localStorage.getItem('clinic_staff_token') ??
+            window.sessionStorage.getItem('clinic_staff_token') ??
+            '';
+          if (token) headers.set('Authorization', `Bearer ${token}`);
+        } catch {
+          // Ignore storage errors
+        }
+        if (init.body && !headers.has('Content-Type')) {
+          headers.set('Content-Type', 'application/json');
+        }
+        return fetch(input, { ...init, headers });
+      }),
+    [staffFetch],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void resolvedStaffFetch('/api/doctor/favourite-medicines')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { items?: PrescriptionItem[] } | null) => {
+        if (!cancelled && data?.items) {
+          setFavouriteMeds(data.items);
+        }
+      })
+      .catch(() => {
+        // Ignore load error
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resolvedStaffFetch]);
+
+  const toggleFavouriteMed = useCallback(
+    async (med: PrescriptionItem) => {
+      if (!med.medicine.trim()) return;
+      const key = med.medicine.trim().toLowerCase();
+      const exists = favouriteMeds.some((f) => f.medicine.trim().toLowerCase() === key);
+      const next = exists
+        ? favouriteMeds.filter((f) => f.medicine.trim().toLowerCase() !== key)
+        : [med, ...favouriteMeds].slice(0, 40);
+      setFavouriteMeds(next);
+      try {
+        await resolvedStaffFetch('/api/doctor/favourite-medicines', {
+          method: 'PUT',
+          body: JSON.stringify({ items: next }),
+        });
+      } catch {
+        // Ignore save error
+      }
+    },
+    [favouriteMeds, resolvedStaffFetch],
+  );
   const [lastCollected, setLastCollected] = useState<{
     visit: VisitRecord;
     invoice: InvoiceRecord;
@@ -335,7 +397,7 @@ export function DoctorWorkspace({
   );
 
   const visibleQueue = useMemo(() => {
-    return visits.filter((v) => {
+    const filtered = visits.filter((v) => {
       if (v.department !== dept) return false;
       if (
         v.status === 'rejected' ||
@@ -347,6 +409,20 @@ export function DoctorWorkspace({
       }
       if (isDental && queueFilter === 'all_dept') return true;
       return v.doctorCode === staff.code;
+    });
+
+    const priorityRank = (v: VisitRecord): number => {
+      if (v.status === 'in_consultation') return 0;
+      if (v.status === 'in_cabin') return 1;
+      if (v.visitType === 'Scheduled') return 2;
+      if (v.visitType === 'Referral') return 3;
+      return 4; // Walk-in (New / Follow-up)
+    };
+
+    return [...filtered].sort((a, b) => {
+      const rankDiff = priorityRank(a) - priorityRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return (a.tokenNumber || a.id) - (b.tokenNumber || b.id);
     });
   }, [visits, dept, isDental, queueFilter, staff.code]);
 
@@ -949,8 +1025,14 @@ export function DoctorWorkspace({
                   No tokens queued yet today.
                 </p>
               ) : (
-                visibleQueue.map((v) => {
+                visibleQueue.map((v, queueIdx) => {
                   const active = selectedVisit?.id === v.id;
+                  const isBooked = v.visitType === 'Scheduled';
+                  const isReferral = v.visitType === 'Referral';
+                  const waitingAhead = visibleQueue
+                    .slice(0, queueIdx)
+                    .filter((item) => item.status === 'waiting' || item.status === 'in_cabin').length;
+                  const estWaitMins = v.status === 'waiting' ? Math.max(5, waitingAhead * 10) : 0;
                   return (
                     <div
                       key={v.id}
@@ -972,17 +1054,29 @@ export function DoctorWorkspace({
                         className="flex-1 min-w-0 text-left flex items-center justify-between gap-3 cursor-pointer"
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono-tabular text-xs font-bold text-slate-900">
                               {formatToken(v.department, v.tokenNumber)}
                             </span>
                             <span className="text-xs font-bold text-slate-900 truncate">
                               {v.patient.fullName}
                             </span>
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                                isBooked
+                                  ? 'bg-sky-100 text-sky-800'
+                                  : isReferral
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {isBooked ? 'Booked' : isReferral ? 'Referral' : 'Walk-In'}
+                            </span>
                           </div>
                           <div className="text-[11px] text-slate-500 truncate mt-0.5">
                             {v.patient.age}y/{v.patient.gender} · {v.visitType} ·{' '}
                             {getStatusLabel(v.status)}
+                            {estWaitMins > 0 && ` · ~${estWaitMins}m wait`}
                           </div>
                         </div>
                         <span className="text-[11px] font-mono-tabular text-slate-500 shrink-0">
@@ -1684,42 +1778,93 @@ export function DoctorWorkspace({
                   {/* Uploaded Paper Prescriptions (always accessible) */}
                   <PrescriptionUploadsBox patientId={selectedVisit.patientId} />
 
-                  {/* Uploaded Paper Prescriptions (always accessible) */}
-                  <PrescriptionUploadsBox patientId={selectedVisit.patientId} />
+                  {/* Favourite Medicines Quick-List (1-tap add) */}
+                  {favouriteMeds.length > 0 && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-amber-900">
+                        <span className="inline-flex items-center gap-1">
+                          <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                          Favourite Medicines ({favouriteMeds.length})
+                        </span>
+                        <span className="font-normal text-amber-700">Tap to add to Rx</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {favouriteMeds.map((fav) => (
+                          <button
+                            key={fav.medicine}
+                            type="button"
+                            onClick={() => {
+                              setPrescriptions((prev) => applyRxBundle(prev, [fav]));
+                              setShowRxSection(true);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white hover:bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                            title={`${fav.frequency} · ${fav.duration}`}
+                          >
+                            <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                            <span>{fav.medicine}</span>
+                            <span className="text-[10px] text-slate-500 font-mono-tabular">
+                              {fav.frequency}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {showRxSection && (
                   <>
                   {prescriptions.length > 0 && (
                     <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
-                      {prescriptions.map((rx, idx) => (
-                        <div
-                          key={`${rx.medicine}-${idx}`}
-                          className="p-3 flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-slate-900">{rx.medicine}</span>
-                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 font-mono-tabular font-bold">
-                              {rx.frequency}
-                            </span>
-                            {rx.duration && (
-                              <span className="text-slate-500 font-medium">· {rx.duration}</span>
-                            )}
-                            {rx.instructions && (
-                              <span className="text-slate-500">— {rx.instructions}</span>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            aria-label={`Remove medicine ${rx.medicine}`}
-                            onClick={() =>
-                              setPrescriptions((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
+                      {prescriptions.map((rx, idx) => {
+                        const isFav = favouriteMeds.some(
+                          (f) => f.medicine.trim().toLowerCase() === rx.medicine.trim().toLowerCase(),
+                        );
+                        return (
+                          <div
+                            key={`${rx.medicine}-${idx}`}
+                            className="p-3 flex items-center justify-between gap-3 text-xs"
                           >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-slate-900">{rx.medicine}</span>
+                              <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 font-mono-tabular font-bold">
+                                {rx.frequency}
+                              </span>
+                              {rx.duration && (
+                                <span className="text-slate-500 font-medium">· {rx.duration}</span>
+                              )}
+                              {rx.instructions && (
+                                <span className="text-slate-500">— {rx.instructions}</span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                aria-label={isFav ? `Unstar ${rx.medicine}` : `Star ${rx.medicine} as favourite`}
+                                title={isFav ? 'Remove from Favourite Medicines' : 'Save to Favourite Medicines'}
+                                onClick={() => void toggleFavouriteMed(rx)}
+                                className="p-1.5 text-slate-400 hover:text-amber-500 cursor-pointer"
+                              >
+                                <Star
+                                  className={`w-3.5 h-3.5 ${
+                                    isFav ? 'fill-amber-400 text-amber-500' : ''
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Remove medicine ${rx.medicine}`}
+                                onClick={() =>
+                                  setPrescriptions((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 

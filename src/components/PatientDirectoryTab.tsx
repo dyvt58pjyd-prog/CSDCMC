@@ -5,6 +5,7 @@ import {
   Calendar,
   Check,
   Copy,
+  GitMerge,
   History,
   Lock,
   MapPin,
@@ -31,6 +32,7 @@ import {
   getStatusLabel,
   getTodayYmd,
 } from '../utils/clinicLogic.ts';
+import { DuplicateMergeModal } from './DuplicateMergeModal.tsx';
 import { PastEntriesModal } from './PastEntriesModal.tsx';
 const PatientAttachmentsPanel = lazy(() =>
   import('./PatientAttachmentsPanel.tsx').then((m) => ({
@@ -132,6 +134,7 @@ export function PatientDirectoryTab({
   const [deletingPatient, setDeletingPatient] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [pastModalOpen, setPastModalOpen] = useState(false);
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
   const [dateRefreshTick, setDateRefreshTick] = useState(0);
 
   const handleConfirmDelete = async () => {
@@ -423,6 +426,15 @@ export function PatientDirectoryTab({
             >
               <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
               Add Past Entry
+            </button>
+            <button
+              type="button"
+              onClick={() => setMergeModalOpen(true)}
+              className="min-h-[38px] px-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              title="Find and merge duplicate patient records"
+            >
+              <GitMerge className="w-3.5 h-3.5" aria-hidden="true" />
+              Merge Duplicates
             </button>
           </div>
 
@@ -1186,6 +1198,12 @@ export function PatientDirectoryTab({
             setVisitDate(savedDate);
           }
         }}
+      />
+      <DuplicateMergeModal
+        open={mergeModalOpen}
+        onClose={() => setMergeModalOpen(false)}
+        patients={patients}
+        staffFetch={directoryStaffFetch}
       />
     </div>
   );

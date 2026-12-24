@@ -43,6 +43,7 @@ import {
   listTodayVisitsForDisplay,
   listVisits,
   listWhatsAppLogs,
+  mergePatients,
   runClinicBackup,
   saveClinicSettings,
   settleInvoicePayment,
@@ -747,6 +748,86 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       res.status(500).json({ error: message });
     }
   });
+
+  // Merge duplicate patient records into a single primary patient
+  app.post(
+    '/api/patients/merge',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const body = req.body as { primaryId?: number; duplicateId?: number };
+        const primaryId = Number(body.primaryId);
+        const duplicateId = Number(body.duplicateId);
+        if (!Number.isInteger(primaryId) || primaryId <= 0 || !Number.isInteger(duplicateId) || duplicateId <= 0) {
+          res.status(400).json({ error: 'Valid primaryId and duplicateId are required.' });
+          return;
+        }
+        const result = await mergePatients(primaryId, duplicateId);
+        broadcastEvent('patient:updated', result.primary);
+        broadcastEvent('patient:deleted', { id: result.mergedId });
+        await logAudit(
+          req.staff,
+          'update',
+          'patient',
+          primaryId,
+          `Merged duplicate patient #${duplicateId} (${result.mergedUhid}) into ${result.primary.fullName} (${result.primary.uhid}).`,
+        );
+        res.json(result);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to merge patient records';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  // Per-doctor Favourite Medicines Quick-List
+  app.get(
+    '/api/doctor/favourite-medicines',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const code = req.staff?.code || 'default';
+        const settings = await getClinicSettings();
+        let items: PrescriptionItem[] = [];
+        try {
+          const raw = settings[`favMeds_${code}`];
+          if (raw) items = JSON.parse(raw) as PrescriptionItem[];
+        } catch {
+          items = [];
+        }
+        res.json({ items: Array.isArray(items) ? items : [] });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to load favourite medicines';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  app.put(
+    '/api/doctor/favourite-medicines',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const code = req.staff?.code || 'default';
+        const body = req.body as { items?: PrescriptionItem[] };
+        const cleanItems = (Array.isArray(body.items) ? body.items : [])
+          .filter((m) => m && m.medicine?.trim())
+          .slice(0, 60)
+          .map((m) => ({
+            medicine: m.medicine.trim(),
+            dosage: (m.dosage ?? '').trim(),
+            frequency: (m.frequency ?? '1-0-1').trim(),
+            duration: (m.duration ?? '7 days').trim(),
+            instructions: (m.instructions ?? '').trim(),
+          }));
+        await saveClinicSettings({ [`favMeds_${code}`]: JSON.stringify(cleanItems) });
+        res.json({ items: cleanItems });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Failed to save favourite medicines';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
 
   app.patch(
     '/api/patients/:id',

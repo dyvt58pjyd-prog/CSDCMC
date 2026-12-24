@@ -209,6 +209,9 @@ export function ReportsAndExpensesPanel({
     }
 
     const totalExpenses = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
+    const cashExpenses = filteredExpenses
+      .filter((e) => classifyPaymentMode(e.paymentMode) === 'cash')
+      .reduce((sum, e) => sum + e.amount, 0);
     return {
       billed,
       collected,
@@ -217,6 +220,8 @@ export function ReportsAndExpensesPanel({
       upi,
       card,
       totalExpenses,
+      cashExpenses,
+      netCashInDrawer: cash - cashExpenses,
       net: collected - totalExpenses,
     };
   }, [filteredInvoices, filteredExpenses]);
@@ -499,6 +504,69 @@ export function ReportsAndExpensesPanel({
           <div className="text-[11px] text-slate-500 mt-0.5 inline-flex items-center gap-1">
             <TrendingDown className="h-3 w-3 text-rose-500" />
             Expenses: ₹{summary.totalExpenses.toLocaleString('en-IN')}
+          </div>
+        </div>
+      </div>
+
+      {/* End-of-Day Cash & UPI Closing Tally */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div>
+            <h3 className="text-sm font-bold text-[#28328c]">
+              End-of-Day Cash &amp; UPI Closing Tally
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              {fromDate === toDate
+                ? `Closing register for ${fromDate}`
+                : `Closing register from ${fromDate} to ${toDate}`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Print Tally
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+          <div className="rounded-lg bg-amber-50/70 border border-amber-200 p-2.5">
+            <div className="text-[10px] font-bold uppercase text-amber-800">Cash In</div>
+            <div className="mt-1 font-mono-tabular text-sm font-extrabold text-amber-950">
+              ₹{summary.cash.toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="rounded-lg bg-rose-50/70 border border-rose-200 p-2.5">
+            <div className="text-[10px] font-bold uppercase text-rose-800">Cash Expenses</div>
+            <div className="mt-1 font-mono-tabular text-sm font-extrabold text-rose-900">
+              -₹{summary.cashExpenses.toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="rounded-lg bg-emerald-50 border border-emerald-300 p-2.5">
+            <div className="text-[10px] font-bold uppercase text-emerald-800">Net Cash Drawer</div>
+            <div className="mt-1 font-mono-tabular text-sm font-extrabold text-emerald-950">
+              ₹{summary.netCashInDrawer.toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="rounded-lg bg-sky-50/70 border border-sky-200 p-2.5">
+            <div className="text-[10px] font-bold uppercase text-sky-800">UPI + Card</div>
+            <div className="mt-1 font-mono-tabular text-sm font-extrabold text-sky-950">
+              ₹{(summary.upi + summary.card).toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+            <div className="text-[10px] font-bold uppercase text-slate-600">All Expenses</div>
+            <div className="mt-1 font-mono-tabular text-sm font-extrabold text-slate-900">
+              ₹{summary.totalExpenses.toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="rounded-lg bg-[#28328c] text-white p-2.5">
+            <div className="text-[10px] font-bold uppercase text-white/80">Net Closing</div>
+            <div className="mt-1 font-mono-tabular text-sm font-extrabold">
+              ₹{summary.net.toLocaleString('en-IN')}
+            </div>
           </div>
         </div>
       </div>
