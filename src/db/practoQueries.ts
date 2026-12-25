@@ -604,3 +604,40 @@ export async function tagRecordProfile(
     await db.execute(sql`UPDATE appointments SET clinic_profile_id = ${profileId} WHERE id = ${id}`);
   }
 }
+
+export async function transferPatientsToProfile(
+  patientIds: number[],
+  targetProfileId: number,
+): Promise<{ movedCount: number; targetProfile: ClinicProfileRecord }> {
+  await ensurePractoTables();
+  const cleanIds = Array.from(
+    new Set(patientIds.filter((id) => Number.isInteger(id) && id > 0)),
+  );
+  if (cleanIds.length === 0) {
+    throw new Error('Select at least one valid patient to transfer.');
+  }
+
+  const targetRes = await db.execute(
+    sql`SELECT * FROM clinic_profiles WHERE id = ${targetProfileId} AND is_active = true LIMIT 1`,
+  );
+  if (!targetRes.rows?.length) {
+    throw new Error('Target clinic branch not found or inactive.');
+  }
+  const targetProfile = mapProfile(targetRes.rows[0] as Record<string, unknown>);
+  const idListSql = sql.join(
+    cleanIds.map((id) => sql`${id}`),
+    sql`, `,
+  );
+
+  await Promise.all([
+    db.execute(sql`UPDATE patients SET clinic_profile_id = ${targetProfileId} WHERE id IN (${idListSql})`),
+    db.execute(sql`UPDATE visits SET clinic_profile_id = ${targetProfileId} WHERE patient_id IN (${idListSql})`),
+    db.execute(sql`UPDATE invoices SET clinic_profile_id = ${targetProfileId} WHERE patient_id IN (${idListSql})`),
+    db.execute(sql`UPDATE appointments SET clinic_profile_id = ${targetProfileId} WHERE patient_id IN (${idListSql})`),
+    db.execute(sql`UPDATE lab_orders SET clinic_profile_id = ${targetProfileId} WHERE patient_id IN (${idListSql})`),
+    db.execute(sql`UPDATE consent_forms SET clinic_profile_id = ${targetProfileId} WHERE patient_id IN (${idListSql})`),
+    db.execute(sql`UPDATE patient_communications SET clinic_profile_id = ${targetProfileId} WHERE patient_id IN (${idListSql})`),
+  ]);
+
+  return { movedCount: cleanIds.length, targetProfile };
+}

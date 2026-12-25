@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRightLeft,
   BookOpen,
+  Building2,
   Calendar,
   Check,
   Copy,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import type {
   AppointmentRecord,
+  ClinicProfileRecord,
   InvoiceRecord,
   PatientRecord,
   VisitRecord,
@@ -138,6 +141,92 @@ export function PatientDirectoryTab({
   const [pastModalOpen, setPastModalOpen] = useState(false);
   const [mergeModalOpen, setMergeModalOpen] = useState(false);
   const [dateRefreshTick, setDateRefreshTick] = useState(0);
+
+  // Multi-select & branch transfer state
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [branchProfiles, setBranchProfiles] = useState<ClinicProfileRecord[]>([]);
+  const [loadingBranches, setLoadingBranches] = useState(false);
+  const [targetBranchId, setTargetBranchId] = useState<number | null>(null);
+  const [transferring, setTransferring] = useState(false);
+  const [transferError, setTransferError] = useState('');
+  const [transferBanner, setTransferBanner] = useState('');
+
+  const currentProfileId = (() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem('clinic_active_profile_id') : null;
+      const n = raw ? Number(raw) : NaN;
+      return Number.isInteger(n) && n > 0 ? n : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const toggleSelectPatient = (id: number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const openTransferModal = async () => {
+    if (selectedIds.size === 0) return;
+    setTransferError('');
+    setTransferModalOpen(true);
+    setLoadingBranches(true);
+    try {
+      const res = await directoryStaffFetch('/api/clinic-profiles');
+      const data = (await res.json()) as { profiles?: ClinicProfileRecord[]; error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not load clinic branches');
+      const all = (data.profiles ?? []).filter((p) => p.isActive);
+      const effectiveCurrentId =
+        currentProfileId ?? all.find((p) => p.isDefault)?.id ?? all[0]?.id ?? null;
+      const others = all.filter((p) => p.id !== effectiveCurrentId);
+      setBranchProfiles(others);
+      setTargetBranchId(others[0]?.id ?? null);
+    } catch (err) {
+      setTransferError(err instanceof Error ? err.message : 'Unable to load clinic branches.');
+    } finally {
+      setLoadingBranches(false);
+    }
+  };
+
+  const handleConfirmTransfer = async () => {
+    if (selectedIds.size === 0 || !targetBranchId || transferring) return;
+    setTransferring(true);
+    setTransferError('');
+    try {
+      const ids = Array.from(selectedIds);
+      const res = await directoryStaffFetch('/api/patients/transfer-branch', {
+        method: 'POST',
+        body: JSON.stringify({ patientIds: ids, targetProfileId: targetBranchId }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        movedCount?: number;
+        targetProfile?: ClinicProfileRecord;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Transfer failed');
+      window.dispatchEvent(
+        new CustomEvent('clinic:patients-transferred', {
+          detail: { patientIds: ids, targetProfileId: targetBranchId },
+        }),
+      );
+      setSelectedIds(new Set());
+      setTransferModalOpen(false);
+      setTransferBanner(
+        `Transferred ${data.movedCount ?? ids.length} patient(s) to ${data.targetProfile?.name ?? 'selected branch'} (${data.targetProfile?.city ?? ''}).`,
+      );
+      window.setTimeout(() => setTransferBanner(''), 6000);
+    } catch (err) {
+      setTransferError(err instanceof Error ? err.message : 'Failed to transfer patients.');
+    } finally {
+      setTransferring(false);
+    }
+  };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget || !onDeletePatient || deletingPatient) return;
@@ -430,6 +519,24 @@ export function PatientDirectoryTab({
               <GitMerge className="w-3.5 h-3.5" aria-hidden="true" />
               Merge Duplicates
             </button>
+            <button
+              type="button"
+              disabled={selectedIds.size === 0}
+              onClick={() => void openTransferModal()}
+              className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                selectedIds.size > 0
+                  ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs cursor-pointer'
+                  : 'border border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
+              }`}
+              title={
+                selectedIds.size > 0
+                  ? `Transfer ${selectedIds.size} ticked patient(s) to another branch`
+                  : 'Tick patients below to transfer to another branch'
+              }
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              Transfer Branch{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+            </button>
           </div>
 
           <div className="relative w-full sm:w-72">
@@ -449,6 +556,45 @@ export function PatientDirectoryTab({
         </div>
       </div>
 
+      {transferBanner && (
+        <div className="px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2">
+          <span>{transferBanner}</span>
+          <button
+            type="button"
+            onClick={() => setTransferBanner('')}
+            className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+            aria-label="Dismiss transfer notice"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {selectedIds.size > 0 && (
+        <div className="px-4 py-2.5 bg-indigo-50 border border-indigo-200 rounded-xl text-xs font-semibold text-indigo-950 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {selectedIds.size} patient{selectedIds.size === 1 ? '' : 's'} ticked for branch transfer
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedIds(new Set())}
+              className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-white hover:bg-indigo-100/60 text-indigo-800 cursor-pointer"
+            >
+              Clear Selection
+            </button>
+            <button
+              type="button"
+              onClick={() => void openTransferModal()}
+              className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              Transfer to Branch
+            </button>
+          </div>
+        </div>
+      )}
+
       {dateError && (
         <div className="px-4 py-2.5 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700">
           {dateError}
@@ -467,20 +613,61 @@ export function PatientDirectoryTab({
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
         {/* Mobile card list */}
         <div className="md:hidden divide-y divide-slate-100">
+          {filtered.length > 0 && (
+            <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-xs">
+              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={filtered.length > 0 && filtered.every((p) => selectedIds.has(p.id))}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setSelectedIds(new Set(filtered.map((p) => p.id)));
+                    } else {
+                      setSelectedIds(new Set());
+                    }
+                  }}
+                  className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                Select all ({filtered.length})
+              </label>
+              {selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void openTransferModal()}
+                  className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ArrowRightLeft className="w-3 h-3" aria-hidden="true" />
+                  Transfer ({selectedIds.size})
+                </button>
+              )}
+            </div>
+          )}
           {filtered.length === 0 ? (
             <p className="p-6 text-center text-xs text-slate-500">
               No matching patient records found.
             </p>
           ) : (
             filtered.map((p) => (
-              <div key={p.id} className="p-4 space-y-2.5">
+              <div
+                key={p.id}
+                className={`p-4 space-y-2.5 ${selectedIds.has(p.id) ? 'bg-indigo-50/40' : ''}`}
+              >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-mono-tabular text-slate-500">
-                      {p.uhid} · {p.age}y / {p.gender}
-                    </div>
-                    <div className="text-sm font-bold text-slate-900 truncate">
-                      {p.fullName}
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(p.id)}
+                      onChange={() => toggleSelectPatient(p.id)}
+                      aria-label={`Select ${p.fullName} for transfer`}
+                      className="mt-1 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-mono-tabular text-slate-500">
+                        {p.uhid} · {p.age}y / {p.gender}
+                      </div>
+                      <div className="text-sm font-bold text-slate-900 truncate">
+                        {p.fullName}
+                      </div>
                     </div>
                   </div>
                   {p.allergies && (
@@ -552,6 +739,21 @@ export function PatientDirectoryTab({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <th className="py-3 pl-4 pr-2 w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible patients for branch transfer"
+                    checked={filtered.length > 0 && filtered.every((p) => selectedIds.has(p.id))}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedIds(new Set(filtered.map((p) => p.id)));
+                      } else {
+                        setSelectedIds(new Set());
+                      }
+                    }}
+                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                  />
+                </th>
                 <th className="py-3 px-4">UHID</th>
                 <th className="py-3 px-4">Patient Name</th>
                 <th className="py-3 px-4">Visit Date / Token</th>
@@ -565,13 +767,25 @@ export function PatientDirectoryTab({
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-500">
+                  <td colSpan={9} className="py-8 text-center text-slate-500">
                     No matching patient records found.
                   </td>
                 </tr>
               ) : (
                 filtered.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50/70">
+                  <tr
+                    key={p.id}
+                    className={`hover:bg-slate-50/70 ${selectedIds.has(p.id) ? 'bg-indigo-50/45' : ''}`}
+                  >
+                    <td className="py-3 pl-4 pr-2">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(p.id)}
+                        onChange={() => toggleSelectPatient(p.id)}
+                        aria-label={`Select ${p.fullName} for transfer`}
+                        className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                      />
+                    </td>
                     <td className="py-3 px-4 font-mono-tabular text-slate-600">{p.uhid}</td>
                     <td className="py-3 px-4 font-bold text-slate-900">{p.fullName}</td>
                     <td className="py-3 px-4">
@@ -1199,6 +1413,110 @@ export function PatientDirectoryTab({
         patients={patients}
         staffFetch={directoryStaffFetch}
       />
+
+      {transferModalOpen && (
+        <div
+          className="animate-backdrop-in fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Transfer patients to another branch"
+        >
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl animate-modal-pop">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 shrink-0">
+                  <ArrowRightLeft className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Transfer {selectedIds.size} Patient{selectedIds.size === 1 ? '' : 's'} to Branch
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Moves patient records, visits, bills & appointments out of this branch
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Close transfer dialog"
+                onClick={() => setTransferModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {transferError && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-700">
+                {transferError}
+              </div>
+            )}
+
+            {loadingBranches ? (
+              <p className="text-xs text-slate-500 py-4 text-center">Loading clinic branches...</p>
+            ) : branchProfiles.length === 0 ? (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                No other active clinic branches found. Create a visiting/branch profile first from
+                the Clinic Profiles menu.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Select Target Clinic Branch
+                </label>
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {branchProfiles.map((bp) => {
+                    const selected = targetBranchId === bp.id;
+                    return (
+                      <button
+                        key={bp.id}
+                        type="button"
+                        onClick={() => setTargetBranchId(bp.id)}
+                        className={`w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                          selected
+                            ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600/30'
+                            : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                            <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{bp.name}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                            {bp.city}{bp.address ? ` · ${bp.address}` : ''}
+                          </div>
+                        </div>
+                        {selected && <Check className="w-4 h-4 text-indigo-600 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={transferring}
+                onClick={() => setTransferModalOpen(false)}
+                className="flex-1 min-h-[42px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={transferring || loadingBranches || !targetBranchId}
+                onClick={() => void handleConfirmTransfer()}
+                className="flex-1 min-h-[42px] rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                {transferring ? 'Transferring...' : 'Submit Transfer'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

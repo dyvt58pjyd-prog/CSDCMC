@@ -70,6 +70,7 @@ import {
   getPrimaryClinicProfileId,
   getProfileScopedIds,
   tagRecordProfile,
+  transferPatientsToProfile,
 } from './db/practoQueries.ts';
 import {
   resolveWhatsAppConfig,
@@ -778,6 +779,58 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         res.json(result);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to merge patient records';
+        res.status(500).json({ error: message });
+      }
+    },
+  );
+
+  // Transfer selected patients (and all their visits/invoices/appointments) to another clinic branch
+  app.post(
+    '/api/patients/transfer-branch',
+    requireStaffSession,
+    async (req: StaffAuthRequest, res: Response) => {
+      try {
+        const body = req.body as {
+          patientIds?: unknown[];
+          targetProfileId?: number;
+        };
+        const patientIds = Array.isArray(body.patientIds)
+          ? body.patientIds.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0)
+          : [];
+        const targetProfileId = Number(body.targetProfileId);
+        if (patientIds.length === 0) {
+          res.status(400).json({ error: 'Select at least one patient to transfer.' });
+          return;
+        }
+        if (!Number.isInteger(targetProfileId) || targetProfileId <= 0) {
+          res.status(400).json({ error: 'Select a valid target clinic branch.' });
+          return;
+        }
+
+        const sourceProfileId = await resolveRequestProfileId(req);
+        const result = await transferPatientsToProfile(patientIds, targetProfileId);
+
+        broadcastEvent('patients:transferred', {
+          patientIds,
+          sourceProfileId,
+          targetProfileId,
+        });
+        await logAudit(
+          req.staff,
+          'update',
+          'patient',
+          patientIds.join(','),
+          `Transferred ${result.movedCount} patient(s) to branch "${result.targetProfile.name} (${result.targetProfile.city})".`,
+        );
+        res.json({
+          ok: true,
+          movedCount: result.movedCount,
+          patientIds,
+          targetProfile: result.targetProfile,
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Failed to transfer patients to branch';
         res.status(500).json({ error: message });
       }
     },

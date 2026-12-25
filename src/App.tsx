@@ -579,6 +579,33 @@ export default function App() {
     [staffToken, persistSession, navigateToPath, maybeChimeForAlert],
   );
 
+  // Remove transferred patients immediately from current branch state
+  useEffect(() => {
+    const onTransferred = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ patientIds?: number[]; targetProfileId?: number }>).detail;
+      const movedIds = new Set(detail?.patientIds ?? []);
+      if (movedIds.size === 0) return;
+      if (
+        activeProfileIdRef.current != null &&
+        detail?.targetProfileId === activeProfileIdRef.current
+      ) {
+        return;
+      }
+      setClinicData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          patients: prev.patients.filter((p) => !movedIds.has(p.id)),
+          visits: prev.visits.filter((v) => !movedIds.has(v.patientId)),
+          invoices: prev.invoices.filter((inv) => !movedIds.has(inv.patientId)),
+          appointments: prev.appointments.filter((a) => !movedIds.has(a.patientId)),
+        };
+      });
+    };
+    window.addEventListener('clinic:patients-transferred', onTransferred);
+    return () => window.removeEventListener('clinic:patients-transferred', onTransferred);
+  }, []);
+
   // Reload workspace strictly scoped whenever the active Clinic Profile changes
   useEffect(() => {
     if (!staffToken || !activeProfileId) return;
@@ -718,6 +745,30 @@ export default function App() {
             appointments: prev.appointments.map((a) =>
               a.patientId === updatedPatient.id ? { ...a, patient: updatedPatient } : a,
             ),
+          };
+        });
+      } else if (event.type === 'patients:transferred') {
+        const payload = event.payload as {
+          patientIds?: number[];
+          targetProfileId?: number;
+        };
+        const movedIds = new Set(payload.patientIds ?? []);
+        if (movedIds.size === 0) return;
+        if (
+          activeProfileIdRef.current != null &&
+          payload.targetProfileId === activeProfileIdRef.current
+        ) {
+          void loadWorkspace(undefined, true);
+          return;
+        }
+        setClinicData((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            patients: prev.patients.filter((p) => !movedIds.has(p.id)),
+            visits: prev.visits.filter((v) => !movedIds.has(v.patientId)),
+            invoices: prev.invoices.filter((inv) => !movedIds.has(inv.patientId)),
+            appointments: prev.appointments.filter((a) => !movedIds.has(a.patientId)),
           };
         });
       } else if (event.type === 'patient:deleted') {
