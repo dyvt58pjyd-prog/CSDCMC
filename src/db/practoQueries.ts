@@ -561,17 +561,27 @@ export async function getProfileScopedIds(profileId: number): Promise<{
       ? db.execute(sql`SELECT id FROM patients WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
       : db.execute(sql`SELECT id FROM patients WHERE clinic_profile_id = ${profileId}`),
     isPrimary
-      ? db.execute(sql`SELECT id FROM visits WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
-      : db.execute(sql`SELECT id FROM visits WHERE clinic_profile_id = ${profileId}`),
+      ? db.execute(sql`SELECT id, patient_id FROM visits WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
+      : db.execute(sql`SELECT id, patient_id FROM visits WHERE clinic_profile_id = ${profileId}`),
     isPrimary
-      ? db.execute(sql`SELECT id FROM invoices WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
-      : db.execute(sql`SELECT id FROM invoices WHERE clinic_profile_id = ${profileId}`),
+      ? db.execute(sql`SELECT id, patient_id FROM invoices WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
+      : db.execute(sql`SELECT id, patient_id FROM invoices WHERE clinic_profile_id = ${profileId}`),
     isPrimary
-      ? db.execute(sql`SELECT id FROM appointments WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
-      : db.execute(sql`SELECT id FROM appointments WHERE clinic_profile_id = ${profileId}`),
+      ? db.execute(sql`SELECT id, patient_id FROM appointments WHERE clinic_profile_id = ${profileId} OR clinic_profile_id IS NULL`)
+      : db.execute(sql`SELECT id, patient_id FROM appointments WHERE clinic_profile_id = ${profileId}`),
   ]);
+  const patientIds = new Set((pRes.rows ?? []).map((r) => Number((r as { id: number }).id)));
+  for (const r of (vRes.rows ?? []) as Array<{ patient_id?: number }>) {
+    if (r.patient_id) patientIds.add(Number(r.patient_id));
+  }
+  for (const r of (iRes.rows ?? []) as Array<{ patient_id?: number }>) {
+    if (r.patient_id) patientIds.add(Number(r.patient_id));
+  }
+  for (const r of (aRes.rows ?? []) as Array<{ patient_id?: number }>) {
+    if (r.patient_id) patientIds.add(Number(r.patient_id));
+  }
   return {
-    patientIds: new Set((pRes.rows ?? []).map((r) => Number((r as { id: number }).id))),
+    patientIds,
     visitIds: new Set((vRes.rows ?? []).map((r) => Number((r as { id: number }).id))),
     invoiceIds: new Set((iRes.rows ?? []).map((r) => Number((r as { id: number }).id))),
     appointmentIds: new Set((aRes.rows ?? []).map((r) => Number((r as { id: number }).id))),

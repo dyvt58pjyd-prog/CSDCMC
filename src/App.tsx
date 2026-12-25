@@ -300,6 +300,18 @@ export default function App() {
     );
   }, [clinicProfiles, activeProfileId]);
 
+  useEffect(() => {
+    if (activeProfileId === null && activeClinicProfile?.id) {
+      activeProfileIdRef.current = activeClinicProfile.id;
+      setActiveProfileId(activeClinicProfile.id);
+      try {
+        window.localStorage.setItem('clinic_active_profile_id', String(activeClinicProfile.id));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [activeProfileId, activeClinicProfile]);
+
   const handleSelectClinicProfile = useCallback((profile: ClinicProfileRecord) => {
     activeProfileIdRef.current = profile.id;
     setActiveProfileId(profile.id);
@@ -622,6 +634,14 @@ export default function App() {
   const handleRealtimeEvent = useCallback(
     (event: { type: string; payload: unknown }) => {
       if (!event.payload) return;
+      const eventProfileId = (event.payload as { clinicProfileId?: number | null }).clinicProfileId;
+      if (
+        eventProfileId != null &&
+        activeProfileIdRef.current != null &&
+        eventProfileId !== activeProfileIdRef.current
+      ) {
+        return;
+      }
       if (event.type === 'settings:updated') {
         const s = event.payload as {
           receiptGenerationEnabled?: boolean;

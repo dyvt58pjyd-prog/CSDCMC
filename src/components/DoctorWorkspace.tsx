@@ -334,6 +334,8 @@ export function DoctorWorkspace({
             window.sessionStorage.getItem('clinic_staff_token') ??
             '';
           if (token) headers.set('Authorization', `Bearer ${token}`);
+          const profileId = window.localStorage.getItem('clinic_active_profile_id');
+          if (profileId) headers.set('X-Clinic-Profile-Id', profileId);
         } catch {
           // Ignore storage errors
         }
@@ -2616,6 +2618,8 @@ export function DoctorWorkspace({
                 window.sessionStorage.getItem('clinic_staff_token') ??
                 '';
               if (token) headers.set('Authorization', `Bearer ${token}`);
+              const profileId = window.localStorage.getItem('clinic_active_profile_id');
+              if (profileId) headers.set('X-Clinic-Profile-Id', profileId);
             } catch {
               // Ignore storage errors
             }

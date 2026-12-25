@@ -53,6 +53,8 @@ function directoryStaffFetch(input: string, init: RequestInit = {}): Promise<Res
       window.sessionStorage.getItem('clinic_staff_token') ??
       '';
     if (token) headers.set('Authorization', `Bearer ${token}`);
+    const profileId = window.localStorage.getItem('clinic_active_profile_id');
+    if (profileId) headers.set('X-Clinic-Profile-Id', profileId);
   } catch {
     // Ignore storage access errors
   }
@@ -166,15 +168,7 @@ export function PatientDirectoryTab({
     let cancelled = false;
     setLoadingDateVisits(true);
     setDateError('');
-    const token =
-      typeof window !== 'undefined'
-        ? window.localStorage.getItem('clinic_staff_token') ??
-          window.sessionStorage.getItem('clinic_staff_token') ??
-          ''
-        : '';
-    void fetch(`/api/visits?date=${encodeURIComponent(visitDate)}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
+    void directoryStaffFetch(`/api/visits?date=${encodeURIComponent(visitDate)}`)
       .then(async (res) => {
         const data = (await res.json()) as { visits?: VisitRecord[]; error?: string };
         if (!res.ok) throw new Error(data.error || 'Unable to load patient list for this date');

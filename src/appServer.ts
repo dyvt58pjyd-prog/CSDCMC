@@ -732,7 +732,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       if (activeProfileId && !reusedExisting) {
         await tagRecordProfile('patients', patient.id, activeProfileId);
       }
-      broadcastEvent(reusedExisting ? 'patient:updated' : 'patient:created', patient);
+      broadcastEvent(
+        reusedExisting ? 'patient:updated' : 'patient:created',
+        activeProfileId && !reusedExisting ? { ...patient, clinicProfileId: activeProfileId } : patient,
+      );
       await logAudit(
         req.staff,
         reusedExisting ? 'update' : 'create',
@@ -1001,7 +1004,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         if (activeProfileId) {
           await tagRecordProfile('visits', visit.id, activeProfileId);
         }
-        broadcastEvent('visit:created', visit);
+        broadcastEvent('visit:created', activeProfileId ? { ...visit, clinicProfileId: activeProfileId } : visit);
         await logAudit(
           req.staff,
           'create',
@@ -1082,11 +1085,14 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         }
 
         if (!result.reusedExistingPatient) {
-          broadcastEvent('patient:created', result.patient);
+          broadcastEvent(
+            'patient:created',
+            activeProfileId ? { ...result.patient, clinicProfileId: activeProfileId } : result.patient,
+          );
         }
-        broadcastEvent('visit:created', result.visit);
+        broadcastEvent('visit:created', activeProfileId ? { ...result.visit, clinicProfileId: activeProfileId } : result.visit);
         if (result.invoice) {
-          broadcastEvent('invoice:paid', result.invoice);
+          broadcastEvent('invoice:paid', activeProfileId ? { ...result.invoice, clinicProfileId: activeProfileId } : result.invoice);
         }
 
         await logAudit(
@@ -2548,7 +2554,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       if (activeProfileId && !reusedExisting) {
         await tagRecordProfile('patients', patient.id, activeProfileId);
       }
-      broadcastEvent(reusedExisting ? 'patient:updated' : 'patient:created', patient);
+      broadcastEvent(
+        reusedExisting ? 'patient:updated' : 'patient:created',
+        activeProfileId && !reusedExisting ? { ...patient, clinicProfileId: activeProfileId } : patient,
+      );
 
       const created = await createAppointment({
         patientId: patient.id,
