@@ -122,6 +122,7 @@ interface DoctorWorkspaceProps {
       medicalHistory?: string;
     },
   ) => Promise<PatientRecord>;
+  onDeletePatient?: (id: number) => Promise<void>;
   onReferPatient: (
     visitId: number,
     payload: { targetDepartment: Department; targetDoctorCode: string; reason: string },
@@ -181,6 +182,7 @@ export function DoctorWorkspace({
   onCompleteAndCollectPayment,
   onFetchPatientHistory,
   onUpdatePatient,
+  onDeletePatient,
   onReferPatient,
   onBookAppointment,
   onCheckInAppointment,
@@ -2314,6 +2316,7 @@ export function DoctorWorkspace({
           departmentFees={departmentFees}
           onFetchPatientHistory={onFetchPatientHistory}
           onUpdatePatient={onUpdatePatient}
+          onDeletePatient={onDeletePatient}
           onOpenPrintRx={onOpenPrintRx}
           onOpenPrintReceipt={receiptGenerationEnabled ? onOpenPrintReceipt : undefined}
           onEditVisitExamination={(visit) => {

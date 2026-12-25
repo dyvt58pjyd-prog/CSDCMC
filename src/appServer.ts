@@ -876,8 +876,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     requireStaffSession,
     async (req: StaffAuthRequest, res: Response) => {
       try {
-        if (req.staff?.role !== 'super_admin') {
-          res.status(403).json({ error: 'Only Super Admin can delete patients.' });
+        if (!['super_admin', 'doctor'].includes(req.staff?.role ?? '')) {
+          res.status(403).json({ error: 'Only Doctors and Super Admin can delete patients.' });
           return;
         }
         const id = Number(req.params['id']);
@@ -1459,7 +1459,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         if (activeProfileId && created) {
           await tagRecordProfile('appointments', created.id, activeProfileId);
         }
-        broadcastEvent('appointment:created', created);
+        broadcastEvent(
+          'appointment:created',
+          activeProfileId && created ? { ...created, clinicProfileId: activeProfileId } : created,
+        );
         await logAudit(
           req.staff,
           'create',
@@ -1512,8 +1515,14 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           await tagRecordProfile('visits', visit.id, activeProfileId);
           await tagRecordProfile('appointments', updatedAppt.id, activeProfileId);
         }
-        broadcastEvent('appointment:updated', updatedAppt);
-        broadcastEvent('visit:created', visit);
+        broadcastEvent(
+          'appointment:updated',
+          activeProfileId ? { ...updatedAppt, clinicProfileId: activeProfileId } : updatedAppt,
+        );
+        broadcastEvent(
+          'visit:created',
+          activeProfileId ? { ...visit, clinicProfileId: activeProfileId } : visit,
+        );
         await logAudit(
           req.staff,
           'update',

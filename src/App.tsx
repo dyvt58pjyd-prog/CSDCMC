@@ -1460,7 +1460,11 @@ export default function App() {
             departmentFees={departmentFees}
             onFetchPatientHistory={fetchPatientHistory}
             onUpdatePatient={updatePatientRecord}
-            onDeletePatient={activeStaff.role === 'super_admin' ? deletePatientRecord : undefined}
+            onDeletePatient={
+              activeStaff.role === 'super_admin' || activeStaff.role === 'doctor'
+                ? deletePatientRecord
+                : undefined
+            }
             onOpenPrintRx={(visit) => setPrintState({ mode: 'rx', visit })}
             onOpenPrintReceipt={
               receiptGenerationEnabled
@@ -1632,6 +1636,7 @@ export default function App() {
             }}
             onFetchPatientHistory={fetchPatientHistory}
             onUpdatePatient={updatePatientRecord}
+            onDeletePatient={deletePatientRecord}
             onReferPatient={async (visitId, payload) => {
               const res = await staffFetch(`/api/visits/${visitId}/refer`, {
                 method: 'POST',
