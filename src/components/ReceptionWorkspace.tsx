@@ -25,6 +25,7 @@ import type {
 import {
   findDuplicatePatientMatches,
   formatInr,
+  formatTitleCaseName,
   formatToken,
   getDoctorShortName,
   getStatusLabel,
@@ -916,7 +917,7 @@ export function ReceptionWorkspace({
                   type="text"
                   required
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => setFullName(formatTitleCaseName(e.target.value))}
                   placeholder="e.g. Pranav Deshmukh"
                   className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
                 />

@@ -542,7 +542,7 @@
     document.getElementById('phone').value = digits;
 
     var payload = {
-      fullName: document.getElementById('fullName').value.trim(),
+      fullName: document.getElementById('fullName').value.trim().replace(/(^|\s+)(\S)/g, function (_, s, c) { return s + c.toUpperCase(); }),
       phone: digits,
       age: Number(document.getElementById('age').value),
       gender: document.getElementById('gender').value,

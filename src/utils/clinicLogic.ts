@@ -311,6 +311,10 @@ export function normalizePatientName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+export function formatTitleCaseName(value: string): string {
+  return value.replace(/(^|\s+)(\S)/g, (_, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
+}
+
 export function findDuplicatePatientMatches<
   TPatient extends { id: number; fullName: string; phone: string },
 >(

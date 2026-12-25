@@ -15,6 +15,7 @@ import type { PatientRecord } from '../types/clinic.ts';
 import {
   calculateInvoiceTotals,
   formatInr,
+  formatTitleCaseName,
   getDoctorShortName,
   getTodayYmd,
 } from '../utils/clinicLogic.ts';
@@ -691,7 +692,7 @@ export function PastEntriesModal({
                         type="text"
                         placeholder="e.g. Asha Deshmukh"
                         value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
+                        onChange={(e) => setFullName(formatTitleCaseName(e.target.value))}
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none"
                       />
                     </div>

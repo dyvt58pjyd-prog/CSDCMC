@@ -17,7 +17,7 @@ import type {
   StaffProfile,
   VisitRecord,
 } from '../types/clinic.ts';
-import { formatInr, formatToken } from '../utils/clinicLogic.ts';
+import { formatInr, formatTitleCaseName, formatToken } from '../utils/clinicLogic.ts';
 import { buildReceiptWhatsAppMessage, openWhatsAppShare } from '../utils/whatsappShare.ts';
 import { UpiQrCard } from './UpiQrCard.tsx';
 
@@ -373,7 +373,7 @@ export function DoctorSelfDeskPanel({
                     <input
                       required
                       value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
+                      onChange={(e) => setFullName(formatTitleCaseName(e.target.value))}
                       placeholder="Patient full name"
                       className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#199fd9] focus:outline-none"
                     />

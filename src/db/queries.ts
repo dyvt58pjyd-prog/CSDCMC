@@ -22,6 +22,7 @@ import {
   calculateInvoiceTotals,
   computeFollowUpDate,
   findDuplicatePatientMatches,
+  formatTitleCaseName,
   getTodayYmd,
 } from '../utils/clinicLogic.ts';
 
@@ -218,7 +219,7 @@ export async function createPatient(input: {
       : 0;
     const insertValues = (uhid: string) => ({
       uhid,
-      fullName: input.fullName.trim(),
+      fullName: formatTitleCaseName(input.fullName.trim()),
       age: cleanAge,
       gender: input.gender || 'Female',
       phone: cleanPhone,

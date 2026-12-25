@@ -10,6 +10,7 @@ import {
   filterRecordsByDepartment,
   findDuplicatePatientMatches,
   formatInr,
+  formatTitleCaseName,
   formatToken,
   normalizePhoneDigits,
   toggleStringItem,
@@ -168,6 +169,12 @@ test('evaluateFollowUpEligibility distinguishes on-time vs late follow-up visits
   // No previous scheduled follow-up
   const none = evaluateFollowUpEligibility(5, '2026-12-10', []);
   assert.equal(none.status, 'none');
+});
+
+test('formatTitleCaseName capitalizes the first letter and every word after spaces', () => {
+  assert.equal(formatTitleCaseName('rahul sharma'), 'Rahul Sharma');
+  assert.equal(formatTitleCaseName('anita  deshmukh '), 'Anita  Deshmukh ');
+  assert.equal(formatTitleCaseName('dr. rajanikant chaudhari'), 'Dr. Rajanikant Chaudhari');
 });
 
 
