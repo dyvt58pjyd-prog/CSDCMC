@@ -1436,8 +1436,6 @@ export function PatientDirectoryTab({
         onEntrySaved={(savedDate) => {
           if (visitDate === savedDate) {
             setDateRefreshTick((t) => t + 1);
-          } else if (!visitDate) {
-            setVisitDate(savedDate);
           }
         }}
       />

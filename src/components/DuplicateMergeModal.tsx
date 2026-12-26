@@ -29,9 +29,16 @@ export function DuplicateMergeModal({
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  // Manual merge fallback (for typos or missing phone numbers)
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualSearch, setManualSearch] = useState('');
+  const [manualPrimaryId, setManualPrimaryId] = useState<number | null>(null);
+  const [manualDupId, setManualDupId] = useState<number | null>(null);
+
   const duplicateGroups = useMemo<DuplicateGroup[]>(() => {
     const byPhoneName = new Map<string, PatientRecord[]>();
     const byPhoneOnly = new Map<string, PatientRecord[]>();
+    const byNameCityAge = new Map<string, PatientRecord[]>();
 
     for (const p of patients) {
       const phone = normalizePhoneDigits(p.phone);
@@ -46,6 +53,13 @@ export function DuplicateMergeModal({
         const list = byPhoneOnly.get(k) ?? [];
         list.push(p);
         byPhoneOnly.set(k, list);
+      }
+      if (name && phone.length < 6) {
+        const cityKey = (p.city || '').trim().toLowerCase();
+        const k = `nca:${name}:${cityKey}:${p.age}`;
+        const list = byNameCityAge.get(k) ?? [];
+        list.push(p);
+        byNameCityAge.set(k, list);
       }
     }
 
@@ -66,6 +80,7 @@ export function DuplicateMergeModal({
     for (const [k, members] of byPhoneOnly.entries()) {
       const ungrouped = members.filter((m) => !seenIds.has(m.id));
       if (ungrouped.length > 1) {
+        ungrouped.forEach((m) => seenIds.add(m.id));
         groups.push({
           key: k,
           reason: `Same phone (${ungrouped[0].phone})`,
@@ -74,8 +89,33 @@ export function DuplicateMergeModal({
       }
     }
 
+    for (const [k, members] of byNameCityAge.entries()) {
+      const ungrouped = members.filter((m) => !seenIds.has(m.id));
+      if (ungrouped.length > 1) {
+        ungrouped.forEach((m) => seenIds.add(m.id));
+        groups.push({
+          key: k,
+          reason: `Same name, age (${ungrouped[0].age}y) & city (no phone)`,
+          members: [...ungrouped].sort((a, b) => a.id - b.id),
+        });
+      }
+    }
+
     return groups;
   }, [patients]);
+
+  const manualCandidates = useMemo(() => {
+    const q = manualSearch.trim().toLowerCase();
+    if (!q) return patients.slice(0, 12);
+    return patients
+      .filter(
+        (p) =>
+          p.fullName.toLowerCase().includes(q) ||
+          p.phone.toLowerCase().includes(q) ||
+          p.uhid.toLowerCase().includes(q),
+      )
+      .slice(0, 20);
+  }, [patients, manualSearch]);
 
   if (!open) return null;
 
@@ -94,9 +134,20 @@ export function DuplicateMergeModal({
           method: 'POST',
           body: JSON.stringify({ primaryId, duplicateId: dup.id }),
         });
-        const data = (await res.json()) as { error?: string };
+        const data = (await res.json()) as {
+          primary?: PatientRecord;
+          mergedId?: number;
+          error?: string;
+        };
         if (!res.ok) {
           throw new Error(data.error || `Failed to merge ${dup.uhid}`);
+        }
+        if (data.primary && data.mergedId) {
+          window.dispatchEvent(
+            new CustomEvent('clinic:patient-merged', {
+              detail: { primary: data.primary, mergedId: data.mergedId },
+            }),
+          );
         }
       }
       const primary = group.members.find((m) => m.id === primaryId);
@@ -106,6 +157,42 @@ export function DuplicateMergeModal({
       onMerged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Merge failed');
+    } finally {
+      setMergingKey(null);
+    }
+  };
+
+  const handleManualMerge = async () => {
+    if (!manualPrimaryId || !manualDupId || manualPrimaryId === manualDupId) return;
+    setMergingKey('manual');
+    setError('');
+    setSuccess('');
+    try {
+      const res = await staffFetch('/api/patients/merge', {
+        method: 'POST',
+        body: JSON.stringify({ primaryId: manualPrimaryId, duplicateId: manualDupId }),
+      });
+      const data = (await res.json()) as {
+        primary?: PatientRecord;
+        mergedId?: number;
+        mergedUhid?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Failed to merge selected patients');
+      if (data.primary && data.mergedId) {
+        window.dispatchEvent(
+          new CustomEvent('clinic:patient-merged', {
+            detail: { primary: data.primary, mergedId: data.mergedId },
+          }),
+        );
+      }
+      setSuccess(
+        `Merged ${data.mergedUhid ?? `#${manualDupId}`} into ${data.primary?.fullName ?? 'primary'} (${data.primary?.uhid ?? ''}). All visits, Rx & bills preserved.`,
+      );
+      setManualDupId(null);
+      onMerged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Manual merge failed');
     } finally {
       setMergingKey(null);
     }
@@ -167,7 +254,43 @@ export function DuplicateMergeModal({
               {duplicateGroups.map((group) => {
                 const chosenPrimaryId =
                   selectedPrimaryByGroup[group.key] ?? group.members[0]?.id;
-                return (
+                const handleManualMerge = async () => {
+    if (!manualPrimaryId || !manualDupId || manualPrimaryId === manualDupId) return;
+    setMergingKey('manual');
+    setError('');
+    setSuccess('');
+    try {
+      const res = await staffFetch('/api/patients/merge', {
+        method: 'POST',
+        body: JSON.stringify({ primaryId: manualPrimaryId, duplicateId: manualDupId }),
+      });
+      const data = (await res.json()) as {
+        primary?: PatientRecord;
+        mergedId?: number;
+        mergedUhid?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Failed to merge selected patients');
+      if (data.primary && data.mergedId) {
+        window.dispatchEvent(
+          new CustomEvent('clinic:patient-merged', {
+            detail: { primary: data.primary, mergedId: data.mergedId },
+          }),
+        );
+      }
+      setSuccess(
+        `Merged ${data.mergedUhid ?? `#${manualDupId}`} into ${data.primary?.fullName ?? 'primary'} (${data.primary?.uhid ?? ''}). All visits, Rx & bills preserved.`,
+      );
+      setManualDupId(null);
+      onMerged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Manual merge failed');
+    } finally {
+      setMergingKey(null);
+    }
+  };
+
+  return (
                   <div
                     key={group.key}
                     className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
@@ -190,7 +313,43 @@ export function DuplicateMergeModal({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {group.members.map((m) => {
                         const isPrimary = m.id === chosenPrimaryId;
-                        return (
+                        const handleManualMerge = async () => {
+    if (!manualPrimaryId || !manualDupId || manualPrimaryId === manualDupId) return;
+    setMergingKey('manual');
+    setError('');
+    setSuccess('');
+    try {
+      const res = await staffFetch('/api/patients/merge', {
+        method: 'POST',
+        body: JSON.stringify({ primaryId: manualPrimaryId, duplicateId: manualDupId }),
+      });
+      const data = (await res.json()) as {
+        primary?: PatientRecord;
+        mergedId?: number;
+        mergedUhid?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Failed to merge selected patients');
+      if (data.primary && data.mergedId) {
+        window.dispatchEvent(
+          new CustomEvent('clinic:patient-merged', {
+            detail: { primary: data.primary, mergedId: data.mergedId },
+          }),
+        );
+      }
+      setSuccess(
+        `Merged ${data.mergedUhid ?? `#${manualDupId}`} into ${data.primary?.fullName ?? 'primary'} (${data.primary?.uhid ?? ''}). All visits, Rx & bills preserved.`,
+      );
+      setManualDupId(null);
+      onMerged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Manual merge failed');
+    } finally {
+      setMergingKey(null);
+    }
+  };
+
+  return (
                           <label
                             key={m.id}
                             className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs cursor-pointer transition ${
@@ -236,6 +395,97 @@ export function DuplicateMergeModal({
               })}
             </div>
           )}
+
+          {/* Manual Merge for typos / mismatched phone numbers */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-slate-900">
+                  Manual Merge (Any 2 Patients)
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Use this if two records have a phone typo or different spelling.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManualOpen((v) => !v)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                {manualOpen ? 'Hide' : 'Pick Patients'}
+              </button>
+            </div>
+
+            {manualOpen && (
+              <div className="space-y-3 pt-2 border-t border-slate-200 text-xs">
+                <input
+                  type="search"
+                  value={manualSearch}
+                  onChange={(e) => setManualSearch(e.target.value)}
+                  placeholder="Search by name, phone, or UHID..."
+                  className="w-full min-h-[38px] px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-teal-800 mb-1">
+                      1. Keep Primary Record
+                    </label>
+                    <select
+                      value={manualPrimaryId ?? ''}
+                      onChange={(e) =>
+                        setManualPrimaryId(e.target.value ? Number(e.target.value) : null)
+                      }
+                      className="w-full min-h-[38px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl"
+                    >
+                      <option value="">Select primary patient...</option>
+                      {manualCandidates.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.fullName} ({p.uhid}) · {p.phone || 'No phone'}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-rose-800 mb-1">
+                      2. Merge &amp; Remove Duplicate
+                    </label>
+                    <select
+                      value={manualDupId ?? ''}
+                      onChange={(e) =>
+                        setManualDupId(e.target.value ? Number(e.target.value) : null)
+                      }
+                      className="w-full min-h-[38px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl"
+                    >
+                      <option value="">Select duplicate patient...</option>
+                      {manualCandidates
+                        .filter((p) => p.id !== manualPrimaryId)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.fullName} ({p.uhid}) · {p.phone || 'No phone'}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={
+                      !manualPrimaryId ||
+                      !manualDupId ||
+                      manualPrimaryId === manualDupId ||
+                      mergingKey === 'manual'
+                    }
+                    onClick={() => void handleManualMerge()}
+                    className="min-h-[36px] px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <GitMerge className="w-3.5 h-3.5" />
+                    {mergingKey === 'manual' ? 'Merging...' : 'Merge Selected Patients'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center justify-end border-t border-slate-200 bg-slate-50 px-6 py-4">

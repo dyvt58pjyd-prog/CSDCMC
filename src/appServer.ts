@@ -1242,11 +1242,20 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
 
             if (!result.reusedExistingPatient) {
               createdPatientsCount++;
-              broadcastEvent('patient:created', result.patient);
+              broadcastEvent(
+                'patient:created',
+                activeProfileId ? { ...result.patient, clinicProfileId: activeProfileId } : result.patient,
+              );
             }
-            broadcastEvent('visit:created', result.visit);
+            broadcastEvent(
+              'visit:created',
+              activeProfileId ? { ...result.visit, clinicProfileId: activeProfileId } : result.visit,
+            );
             if (result.invoice) {
-              broadcastEvent('invoice:paid', result.invoice);
+              broadcastEvent(
+                'invoice:paid',
+                activeProfileId ? { ...result.invoice, clinicProfileId: activeProfileId } : result.invoice,
+              );
             }
             importedCount++;
           } catch (rowErr) {

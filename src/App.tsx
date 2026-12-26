@@ -602,9 +602,47 @@ export default function App() {
         };
       });
     };
+    const onMerged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ primary?: PatientRecord; mergedId?: number }>).detail;
+      if (!detail?.primary || !detail?.mergedId) return;
+      const { primary, mergedId } = detail;
+      setClinicData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          patients: prev.patients
+            .filter((p) => p.id !== mergedId)
+            .map((p) => (p.id === primary.id ? primary : p)),
+          visits: prev.visits.map((v) =>
+            v.patientId === mergedId || v.patientId === primary.id
+              ? { ...v, patientId: primary.id, patient: primary }
+              : v,
+          ),
+          invoices: prev.invoices.map((inv) =>
+            inv.patientId === mergedId || inv.patientId === primary.id
+              ? { ...inv, patientId: primary.id, patient: primary }
+              : inv,
+          ),
+          appointments: prev.appointments.map((a) =>
+            a.patientId === mergedId || a.patientId === primary.id
+              ? { ...a, patientId: primary.id, patient: primary }
+              : a,
+          ),
+        };
+      });
+    };
+    const onWorkspaceRefresh = () => {
+      void loadWorkspace(undefined, true);
+    };
     window.addEventListener('clinic:patients-transferred', onTransferred);
-    return () => window.removeEventListener('clinic:patients-transferred', onTransferred);
-  }, []);
+    window.addEventListener('clinic:patient-merged', onMerged);
+    window.addEventListener('clinic:workspace-refresh', onWorkspaceRefresh);
+    return () => {
+      window.removeEventListener('clinic:patients-transferred', onTransferred);
+      window.removeEventListener('clinic:patient-merged', onMerged);
+      window.removeEventListener('clinic:workspace-refresh', onWorkspaceRefresh);
+    };
+  }, [loadWorkspace]);
 
   // Reload workspace strictly scoped whenever the active Clinic Profile changes
   useEffect(() => {

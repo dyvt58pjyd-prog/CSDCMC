@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -265,6 +265,10 @@ export function PastEntriesModal({
   const [discount, setDiscount] = useState('0');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [createPaidInvoice, setCreatePaidInvoice] = useState(receiptGenerationEnabled);
+
+  useEffect(() => {
+    setCreatePaidInvoice(receiptGenerationEnabled);
+  }, [receiptGenerationEnabled]);
   const [notes, setNotes] = useState('');
 
   const [savingSingle, setSavingSingle] = useState(false);
@@ -431,6 +435,7 @@ export function PastEntriesModal({
         throw new Error(data.error || 'Failed to save past entry');
       }
 
+      window.dispatchEvent(new CustomEvent('clinic:workspace-refresh'));
       onEntrySaved?.(visitDate);
 
       if (keepOpen) {
@@ -521,6 +526,7 @@ export function PastEntriesModal({
         throw new Error(data.error || 'Import failed');
       }
       setImportResult(data);
+      window.dispatchEvent(new CustomEvent('clinic:workspace-refresh'));
       if (validImportRows[0]?.visitDate) {
         onEntrySaved?.(validImportRows[0].visitDate);
       }
