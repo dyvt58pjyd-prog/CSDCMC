@@ -996,6 +996,7 @@ export default function App() {
   const updatePatientRecord = async (
     id: number,
     payload: {
+      fullName?: string;
       phone?: string;
       address?: string;
       city?: string;

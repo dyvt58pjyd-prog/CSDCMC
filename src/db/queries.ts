@@ -253,6 +253,7 @@ export async function createPatient(input: {
 export async function updatePatient(
   id: number,
   updates: {
+    fullName?: string;
     phone?: string;
     address?: string;
     city?: string;
@@ -262,7 +263,13 @@ export async function updatePatient(
   },
 ) {
   try {
+    const cleanFullName =
+      updates.fullName !== undefined ? formatTitleCaseName(updates.fullName.trim()) : undefined;
+    if (updates.fullName !== undefined && !cleanFullName) {
+      throw new Error('Patient name cannot be empty.');
+    }
     const updatePatch = {
+      ...(cleanFullName !== undefined ? { fullName: cleanFullName } : {}),
       ...(updates.phone !== undefined ? { phone: updates.phone.trim() } : {}),
       ...(updates.address !== undefined ? { address: updates.address.trim() } : {}),
       ...(updates.city !== undefined ? { city: updates.city.trim() || 'Khamgaon' } : {}),

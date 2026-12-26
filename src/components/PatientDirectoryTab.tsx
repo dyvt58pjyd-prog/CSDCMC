@@ -30,6 +30,7 @@ import {
   filterRecordsByDepartment,
   formatInr,
   formatRxWhatsAppSummary,
+  formatTitleCaseName,
   formatToken,
   getDoctorShortName,
   getStatusLabel,
@@ -83,6 +84,7 @@ interface PatientDirectoryTabProps {
   onUpdatePatient: (
     id: number,
     payload: {
+      fullName?: string;
       phone?: string;
       address?: string;
       city?: string;
@@ -128,6 +130,7 @@ export function PatientDirectoryTab({
 
   const [editingPatient, setEditingPatient] = useState<PatientRecord | null>(null);
   const [editForm, setEditForm] = useState({
+    fullName: '',
     phone: '',
     address: '',
     city: '',
@@ -135,6 +138,7 @@ export function PatientDirectoryTab({
     medicalHistory: '',
   });
   const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<PatientRecord | null>(null);
   const [deletingPatient, setDeletingPatient] = useState(false);
   const [deleteError, setDeleteError] = useState('');
@@ -378,8 +382,10 @@ export function PatientDirectoryTab({
   };
 
   const openEdit = (patient: PatientRecord) => {
+    setEditError('');
     setEditingPatient(patient);
     setEditForm({
+      fullName: patient.fullName,
       phone: patient.phone,
       address: patient.address,
       city: patient.city || 'Khamgaon',
@@ -392,12 +398,15 @@ export function PatientDirectoryTab({
     e.preventDefault();
     if (!editingPatient || savingEdit) return;
     setSavingEdit(true);
+    setEditError('');
     try {
       const updated = await onUpdatePatient(editingPatient.id, editForm);
       if (selectedPatient?.id === updated.id) {
         setSelectedPatient(updated);
       }
       setEditingPatient(null);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Failed to save patient details.');
     } finally {
       setSavingEdit(false);
     }
@@ -1258,6 +1267,25 @@ export function PatientDirectoryTab({
 
             <div className="space-y-3 text-xs">
               <div>
+                <label htmlFor="ed-fullname" className="block font-medium text-slate-700 mb-1">
+                  Patient Full Name
+                </label>
+                <input
+                  id="ed-fullname"
+                  type="text"
+                  required
+                  value={editForm.fullName}
+                  onChange={(e) =>
+                    setEditForm((f) => ({
+                      ...f,
+                      fullName: formatTitleCaseName(e.target.value),
+                    }))
+                  }
+                  className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-semibold"
+                />
+              </div>
+
+              <div>
                 <label htmlFor="ed-phone" className="block font-medium text-slate-700 mb-1">
                   Mobile Number
                 </label>
@@ -1324,6 +1352,12 @@ export function PatientDirectoryTab({
                 />
               </div>
             </div>
+
+            {editError && (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-700">
+                {editError}
+              </div>
+            )}
 
             <button
               type="submit"

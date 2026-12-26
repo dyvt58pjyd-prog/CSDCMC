@@ -57,6 +57,7 @@ interface ReceptionWorkspaceProps {
   onUpdatePatient: (
     id: number,
     payload: {
+      fullName?: string;
       phone?: string;
       address?: string;
       city?: string;

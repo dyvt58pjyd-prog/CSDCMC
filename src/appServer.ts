@@ -896,6 +896,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
         const body = req.body as {
+          fullName?: string;
           phone?: string;
           address?: string;
           city?: string;
@@ -903,6 +904,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           bloodGroup?: string;
           medicalHistory?: string;
         };
+        if (body.fullName !== undefined && !body.fullName.trim()) {
+          res.status(400).json({ error: 'Patient name cannot be empty.' });
+          return;
+        }
         const updated = await updatePatient(id, body);
         if (!updated) {
           res.status(404).json({ error: 'Patient not found' });
@@ -1382,18 +1387,23 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         };
 
         const targetStatus = body.sendToBilling ? 'billing_pending' : body.status;
+        const activeProfileId = await resolveRequestProfileId(req);
 
-        // Only one patient can be at a cabin for a doctor at a time.
+        // Only one patient can be at a cabin for a doctor at a time (scoped to active branch).
         // Reception sending a patient to cabin resets earlier cabin patients to waiting.
         // Doctor approval moves any earlier approved patient back to waiting.
         if (targetStatus === 'in_cabin' || targetStatus === 'in_consultation') {
           const targetDoctorCode = body.doctorCode ?? existing.doctorCode;
-          const sameDayVisits = await listVisits(getTodayYmd());
+          const [sameDayVisits, scopedIds] = await Promise.all([
+            listVisits(getTodayYmd()),
+            activeProfileId ? getProfileScopedIds(activeProfileId) : Promise.resolve(null),
+          ]);
           const conflictStatuses =
             targetStatus === 'in_cabin'
               ? ['in_cabin', 'in_consultation']
               : ['in_consultation'];
           for (const other of sameDayVisits) {
+            if (scopedIds && !scopedIds.visitIds.has(other.id)) continue;
             if (
               other.id !== visitId &&
               other.doctorCode === targetDoctorCode &&
@@ -1401,7 +1411,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             ) {
               const movedBack = await updateVisitConsultation(other.id, { status: 'waiting' });
               if (movedBack) {
-                broadcastEvent('visit:updated', movedBack);
+                broadcastEvent(
+                  'visit:updated',
+                  activeProfileId ? { ...movedBack, clinicProfileId: activeProfileId } : movedBack,
+                );
               }
             }
           }
@@ -1429,16 +1442,23 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         let createdOrUpdatedInvoice = null;
         if (body.sendToBilling || targetStatus === 'billing_pending') {
           createdOrUpdatedInvoice = await upsertInvoiceForVisit(visitId);
-          const activeProfileId = await resolveRequestProfileId(req);
           if (activeProfileId && createdOrUpdatedInvoice) {
             await tagRecordProfile('invoices', createdOrUpdatedInvoice.id, activeProfileId);
           }
           if (createdOrUpdatedInvoice) {
-            broadcastEvent('invoice:updated', createdOrUpdatedInvoice);
+            broadcastEvent(
+              'invoice:updated',
+              activeProfileId
+                ? { ...createdOrUpdatedInvoice, clinicProfileId: activeProfileId }
+                : createdOrUpdatedInvoice,
+            );
           }
         }
 
-        broadcastEvent('visit:updated', updatedVisit);
+        broadcastEvent(
+          'visit:updated',
+          activeProfileId ? { ...updatedVisit, clinicProfileId: activeProfileId } : updatedVisit,
+        );
         const changed: string[] = [];
         if (existing.status !== updatedVisit.status) {
           changed.push(`status ${existing.status} → ${updatedVisit.status}`);
@@ -1624,10 +1644,24 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
   );
 
   // Invoices & Billing
-  app.get('/api/invoices', requireStaffSession, async (_req: StaffAuthRequest, res: Response) => {
+  app.get('/api/invoices', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
     try {
-      const rows = await listInvoices();
-      res.json({ invoices: rows });
+      const [rows, activeProfileId] = await Promise.all([
+        listInvoices(),
+        resolveRequestProfileId(req),
+      ]);
+      const scopedIds = activeProfileId ? await getProfileScopedIds(activeProfileId) : null;
+      const doctorDept =
+        req.staff?.role === 'doctor' &&
+          (req.staff.department === 'skin' || req.staff.department === 'dental')
+          ? req.staff.department
+          : undefined;
+      const filtered = rows.filter((inv) => {
+        if (scopedIds && !scopedIds.invoiceIds.has(inv.id)) return false;
+        if (doctorDept && inv.department !== doctorDept) return false;
+        return true;
+      });
+      res.json({ invoices: filtered });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to fetch invoices';
       res.status(500).json({ error: message });
@@ -1663,10 +1697,19 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           return;
         }
 
-        const updatedVisit = await getVisitById(updatedInvoice.visitId);
-        broadcastEvent('invoice:updated', updatedInvoice);
+        const [updatedVisit, activeProfileId] = await Promise.all([
+          getVisitById(updatedInvoice.visitId),
+          resolveRequestProfileId(req),
+        ]);
+        broadcastEvent(
+          'invoice:updated',
+          activeProfileId ? { ...updatedInvoice, clinicProfileId: activeProfileId } : updatedInvoice,
+        );
         if (updatedVisit) {
-          broadcastEvent('visit:updated', updatedVisit);
+          broadcastEvent(
+            'visit:updated',
+            activeProfileId ? { ...updatedVisit, clinicProfileId: activeProfileId } : updatedVisit,
+          );
         }
         await logAudit(
           req.staff,

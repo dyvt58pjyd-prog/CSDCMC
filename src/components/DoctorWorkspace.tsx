@@ -115,6 +115,7 @@ interface DoctorWorkspaceProps {
   onUpdatePatient: (
     id: number,
     payload: {
+      fullName?: string;
       phone?: string;
       address?: string;
       city?: string;
