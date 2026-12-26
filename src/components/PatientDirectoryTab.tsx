@@ -85,10 +85,13 @@ interface PatientDirectoryTabProps {
     id: number,
     payload: {
       fullName?: string;
+      age?: number;
+      gender?: string;
       phone?: string;
       address?: string;
       city?: string;
       allergies?: string;
+      bloodGroup?: string;
       medicalHistory?: string;
     },
   ) => Promise<PatientRecord>;
@@ -131,9 +134,12 @@ export function PatientDirectoryTab({
   const [editingPatient, setEditingPatient] = useState<PatientRecord | null>(null);
   const [editForm, setEditForm] = useState({
     fullName: '',
+    age: '',
+    gender: 'Female',
     phone: '',
     address: '',
     city: '',
+    bloodGroup: '',
     allergies: '',
     medicalHistory: '',
   });
@@ -155,6 +161,21 @@ export function PatientDirectoryTab({
   const [transferring, setTransferring] = useState(false);
   const [transferError, setTransferError] = useState('');
   const [transferBanner, setTransferBanner] = useState('');
+
+  // Prune any selected IDs that are no longer in the current branch's patients list
+  useEffect(() => {
+    const validIds = new Set(patients.map((p) => p.id));
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Set<number>();
+      for (const id of prev) {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [patients]);
 
   const currentProfileId = (() => {
     try {
@@ -371,11 +392,16 @@ export function PatientDirectoryTab({
   ) => {
     setSelectedPatient(patient);
     setRecordTab(initialTab);
+    setHistory([]);
+    setPatientInvoices([]);
     setLoadingHistory(true);
     try {
       const rec = await onFetchPatientHistory(patient.id);
       setHistory(rec.visits ?? []);
       setPatientInvoices(rec.invoices ?? []);
+    } catch {
+      setHistory([]);
+      setPatientInvoices([]);
     } finally {
       setLoadingHistory(false);
     }
@@ -386,9 +412,12 @@ export function PatientDirectoryTab({
     setEditingPatient(patient);
     setEditForm({
       fullName: patient.fullName,
+      age: String(patient.age ?? 0),
+      gender: patient.gender || 'Female',
       phone: patient.phone,
       address: patient.address,
       city: patient.city || 'Khamgaon',
+      bloodGroup: patient.bloodGroup || '',
       allergies: patient.allergies,
       medicalHistory: patient.medicalHistory,
     });
@@ -397,10 +426,25 @@ export function PatientDirectoryTab({
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPatient || savingEdit) return;
+    const cleanName = formatTitleCaseName(editForm.fullName.trim());
+    if (!cleanName) {
+      setEditError('Patient name is required.');
+      return;
+    }
     setSavingEdit(true);
     setEditError('');
     try {
-      const updated = await onUpdatePatient(editingPatient.id, editForm);
+      const updated = await onUpdatePatient(editingPatient.id, {
+        fullName: cleanName,
+        age: Math.max(0, Math.min(120, Math.round(Number(editForm.age) || 0))),
+        gender: editForm.gender || 'Female',
+        phone: editForm.phone.trim(),
+        city: editForm.city.trim() || 'Khamgaon',
+        address: editForm.address.trim(),
+        bloodGroup: editForm.bloodGroup.trim(),
+        allergies: editForm.allergies.trim(),
+        medicalHistory: editForm.medicalHistory.trim(),
+      });
       if (selectedPatient?.id === updated.id) {
         setSelectedPatient(updated);
       }
@@ -690,7 +734,7 @@ export function PatientDirectoryTab({
                 <div className="text-xs text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="inline-flex items-center gap-1 font-mono-tabular">
                     <Phone className="w-3 h-3 text-slate-400" aria-hidden="true" />
-                    {p.phone}
+                    {p.phone || <span className="text-slate-400">No phone</span>}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="w-3 h-3 text-slate-400" aria-hidden="true" />
@@ -737,6 +781,19 @@ export function PatientDirectoryTab({
                   >
                     <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
+                  {onDeletePatient && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteError('');
+                        setDeleteTarget(p);
+                      }}
+                      aria-label={`Delete ${p.fullName}`}
+                      className="tap-chip min-h-[42px] min-w-[42px] px-2.5 py-2 rounded-xl bg-white border border-red-200 text-xs font-semibold text-red-600 hover:bg-red-50 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -814,7 +871,9 @@ export function PatientDirectoryTab({
                     <td className="py-3 px-4 font-mono-tabular text-slate-700">
                       {p.age}y / {p.gender}
                     </td>
-                    <td className="py-3 px-4 font-mono-tabular text-slate-700">{p.phone}</td>
+                    <td className="py-3 px-4 font-mono-tabular text-slate-700">
+                      {p.phone || <span className="text-slate-400">—</span>}
+                    </td>
                     <td className="py-3 px-4 text-slate-600">
                       {[p.address, p.city].filter(Boolean).join(', ') || 'Khamgaon'}
                     </td>
@@ -1285,6 +1344,51 @@ export function PatientDirectoryTab({
                 />
               </div>
 
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label htmlFor="ed-age" className="block font-medium text-slate-700 mb-1">
+                    Age
+                  </label>
+                  <input
+                    id="ed-age"
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={editForm.age}
+                    onChange={(e) => setEditForm((f) => ({ ...f, age: e.target.value }))}
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ed-gender" className="block font-medium text-slate-700 mb-1">
+                    Gender
+                  </label>
+                  <select
+                    id="ed-gender"
+                    value={editForm.gender}
+                    onChange={(e) => setEditForm((f) => ({ ...f, gender: e.target.value }))}
+                    className="w-full min-h-[44px] px-2.5 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    <option value="Female">Female</option>
+                    <option value="Male">Male</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="ed-blood" className="block font-medium text-slate-700 mb-1">
+                    Blood Group
+                  </label>
+                  <input
+                    id="ed-blood"
+                    type="text"
+                    placeholder="e.g. O+"
+                    value={editForm.bloodGroup}
+                    onChange={(e) => setEditForm((f) => ({ ...f, bloodGroup: e.target.value }))}
+                    className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label htmlFor="ed-phone" className="block font-medium text-slate-700 mb-1">
                   Mobile Number
@@ -1292,7 +1396,7 @@ export function PatientDirectoryTab({
                 <input
                   id="ed-phone"
                   type="tel"
-                  required
+                  placeholder="Optional for past entries"
                   value={editForm.phone}
                   onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))}
                   className="w-full min-h-[44px] px-3 py-2 border border-slate-200 rounded-xl font-mono-tabular"

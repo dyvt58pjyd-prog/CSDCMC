@@ -254,6 +254,8 @@ export async function updatePatient(
   id: number,
   updates: {
     fullName?: string;
+    age?: number;
+    gender?: string;
     phone?: string;
     address?: string;
     city?: string;
@@ -268,8 +270,16 @@ export async function updatePatient(
     if (updates.fullName !== undefined && !cleanFullName) {
       throw new Error('Patient name cannot be empty.');
     }
+    const cleanAge =
+      updates.age !== undefined && Number.isFinite(Number(updates.age))
+        ? Math.max(0, Math.min(120, Math.round(Number(updates.age))))
+        : undefined;
     const updatePatch = {
       ...(cleanFullName !== undefined ? { fullName: cleanFullName } : {}),
+      ...(cleanAge !== undefined ? { age: cleanAge } : {}),
+      ...(updates.gender !== undefined && updates.gender.trim()
+        ? { gender: updates.gender.trim() }
+        : {}),
       ...(updates.phone !== undefined ? { phone: updates.phone.trim() } : {}),
       ...(updates.address !== undefined ? { address: updates.address.trim() } : {}),
       ...(updates.city !== undefined ? { city: updates.city.trim() || 'Khamgaon' } : {}),

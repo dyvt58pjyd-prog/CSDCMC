@@ -108,10 +108,13 @@ interface SuperAdminWorkspaceProps {
     id: number,
     payload: {
       fullName?: string;
+      age?: number;
+      gender?: string;
       phone?: string;
       address?: string;
       city?: string;
       allergies?: string;
+      bloodGroup?: string;
       medicalHistory?: string;
     },
   ) => Promise<PatientRecord>;

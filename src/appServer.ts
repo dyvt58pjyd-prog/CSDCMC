@@ -897,6 +897,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         }
         const body = req.body as {
           fullName?: string;
+          age?: number;
+          gender?: string;
           phone?: string;
           address?: string;
           city?: string;
