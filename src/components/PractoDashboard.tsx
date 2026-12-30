@@ -32,6 +32,7 @@ import type {
   VisitRecord,
 } from '../types/clinic.ts';
 import { formatInr, formatToken, getTodayYmd } from '../utils/clinicLogic.ts';
+import { classifyPaymentMode, getInvoicePayments, paymentBucketLabel } from '../utils/billing.ts';
 import { openWhatsAppShare } from '../utils/whatsappShare.ts';
 
 interface PractoDashboardProps {
@@ -89,25 +90,27 @@ export function PractoDashboard({
     const completed = todayVisits.filter((v) => v.status === 'completed').length;
 
     const deptInvoices = lockedDept ? invoices.filter((i) => i.department === lockedDept) : invoices;
-    const todayInvoices = deptInvoices.filter((i) => (i.visit?.visitDate || i.createdAt.slice(0, 10)) === today);
-    const collectedToday = todayInvoices.reduce((s, i) => s + i.paidAmount, 0);
+    // Today's collections = payments received today (by payment date and mode).
+    let collectedToday = 0;
+    const byMode: Record<string, number> = { UPI: 0, Cash: 0, Card: 0 };
+    const deptRev: Record<'skin' | 'dental', number> = { skin: 0, dental: 0 };
+    for (const inv of deptInvoices) {
+      for (const payment of getInvoicePayments(inv)) {
+        if (payment.paidOn !== today) continue;
+        collectedToday += payment.amount;
+        byMode[paymentBucketLabel(classifyPaymentMode(payment.paymentMode))] += payment.amount;
+        deptRev[inv.department] += payment.amount;
+      }
+    }
     const pendingDues = deptInvoices
       .filter((i) => i.status !== 'paid')
       .reduce((s, i) => s + Math.max(0, i.total - i.paidAmount), 0);
     const unpaidCount = deptInvoices.filter((i) => i.status !== 'paid').length;
 
-    const byMode: Record<string, number> = { UPI: 0, Cash: 0, Card: 0 };
-    for (const inv of todayInvoices) {
-      if (inv.paidAmount > 0) {
-        const key = inv.paymentMode === 'Cash' ? 'Cash' : inv.paymentMode === 'Card' ? 'Card' : 'UPI';
-        byMode[key] = (byMode[key] ?? 0) + inv.paidAmount;
-      }
-    }
-
     const skinVisits = todayVisits.filter((v) => v.department === 'skin').length;
     const dentalVisits = todayVisits.filter((v) => v.department === 'dental').length;
-    const skinRev = todayInvoices.filter((i) => i.department === 'skin').reduce((s, i) => s + i.paidAmount, 0);
-    const dentalRev = todayInvoices.filter((i) => i.department === 'dental').reduce((s, i) => s + i.paidAmount, 0);
+    const skinRev = deptRev.skin;
+    const dentalRev = deptRev.dental;
 
     const followUpsDue = visits
       .filter((v) => v.followUpDate && v.followUpDate >= today)

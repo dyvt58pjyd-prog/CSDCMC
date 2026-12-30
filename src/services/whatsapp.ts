@@ -1,6 +1,7 @@
 import type { InvoiceRecord, StaffProfile, VisitRecord } from '../types/clinic.ts';
 import { formatToken } from '../utils/clinicLogic.ts';
 import { generateInvoicePdf, generatePrescriptionPdf } from './pdfGenerator.ts';
+import { decryptSecret } from './secretBox.ts';
 
 export interface WhatsAppConfig {
   configured: boolean;
@@ -40,7 +41,7 @@ export function normalizeWhatsAppPhone(rawPhone: string, defaultCountryCode = '9
 export function resolveWhatsAppConfig(settings: Record<string, string>): WhatsAppConfig {
   const envToken = process.env['WHATSAPP_ACCESS_TOKEN']?.trim() ?? '';
   const envPhoneId = process.env['WHATSAPP_PHONE_NUMBER_ID']?.trim() ?? '';
-  const dbToken = settings['whatsappAccessToken']?.trim() ?? '';
+  const dbToken = decryptSecret(settings['whatsappAccessToken']?.trim() ?? '').trim();
   const dbPhoneId = settings['whatsappPhoneNumberId']?.trim() ?? '';
 
   const accessToken = envToken || dbToken;

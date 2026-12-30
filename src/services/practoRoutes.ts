@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { Express, RequestHandler, Request, Response } from 'express';
+import type { Express, NextFunction, RequestHandler, Request, Response } from 'express';
 import { db } from '../db/index.ts';
 import {
   createClinicProfile,
@@ -37,6 +37,20 @@ export function registerPractoRoutes(
   requireStaffSession: RequestHandler,
   logAudit: LogAuditFn,
 ): void {
+  // Role gate for routes that must not be open to every logged-in staff member.
+  const allowRoles =
+    (roles: string[]): RequestHandler =>
+    (req: Request, res: Response, next: NextFunction) => {
+      const staff = (req as StaffAuthRequest).staff;
+      if (!staff || !roles.includes(staff.role)) {
+        res.status(403).json({ error: 'You do not have permission for this action.' });
+        return;
+      }
+      next();
+    };
+  const adminOrDoctor = allowRoles(['super_admin', 'doctor']);
+  const adminOnly = allowRoles(['super_admin']);
+  const clinicalOrFrontDesk = allowRoles(['super_admin', 'doctor', 'receptionist']);
   // --- Clinic Profiles (Primary + Visiting Cities) ---
   app.get('/api/clinic-profiles', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
     try {
@@ -44,11 +58,11 @@ export function registerPractoRoutes(
       const profiles = await listClinicProfiles(includeInactive);
       res.json({ profiles });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load clinic profiles' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to load clinic profiles') });
     }
   });
 
-  app.post('/api/clinic-profiles', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+  app.post('/api/clinic-profiles', requireStaffSession, adminOnly, async (req: StaffAuthRequest, res: Response) => {
     try {
       const body = req.body as Record<string, unknown>;
       const name = String(body.name ?? '').trim();
@@ -73,11 +87,11 @@ export function registerPractoRoutes(
       await logAudit(req.staff ?? null, 'create', 'clinic_profile', String(profile.id), `Created visiting clinic profile "${profile.name}" (${profile.city}).`);
       res.status(201).json({ profile });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to create clinic profile' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to create clinic profile') });
     }
   });
 
-  app.patch('/api/clinic-profiles/:id', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+  app.patch('/api/clinic-profiles/:id', requireStaffSession, adminOnly, async (req: StaffAuthRequest, res: Response) => {
     try {
       const id = Number(req.params.id);
       if (!Number.isFinite(id) || id <= 0) {
@@ -105,11 +119,11 @@ export function registerPractoRoutes(
       await logAudit(req.staff ?? null, 'update', 'clinic_profile', String(id), `Updated clinic profile "${profile.name}" (${profile.city}).`);
       res.json({ profile });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to update clinic profile' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to update clinic profile') });
     }
   });
 
-  app.delete('/api/clinic-profiles/:id', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+  app.delete('/api/clinic-profiles/:id', requireStaffSession, adminOnly, async (req: StaffAuthRequest, res: Response) => {
     try {
       const id = Number(req.params.id);
       if (!Number.isFinite(id) || id <= 0) {
@@ -124,7 +138,7 @@ export function registerPractoRoutes(
       await logAudit(req.staff ?? null, 'delete', 'clinic_profile', String(id), `Deleted visiting clinic profile #${id}.`);
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to delete clinic profile' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to delete clinic profile') });
     }
   });
 
@@ -136,11 +150,11 @@ export function registerPractoRoutes(
       const expenses = await listExpenses(from, to);
       res.json({ expenses });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load expenses' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to load expenses') });
     }
   });
 
-  app.post('/api/expenses', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+  app.post('/api/expenses', requireStaffSession, clinicalOrFrontDesk, async (req: StaffAuthRequest, res: Response) => {
     try {
       const body = req.body as Record<string, unknown>;
       const title = String(body.title ?? '').trim();
@@ -163,11 +177,11 @@ export function registerPractoRoutes(
       await logAudit(req.staff ?? null, 'create', 'expense', String(expense.id), `Recorded expense "${expense.title}" (₹${expense.amount}).`);
       res.status(201).json({ expense });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to create expense' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to create expense') });
     }
   });
 
-  app.delete('/api/expenses/:id', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+  app.delete('/api/expenses/:id', requireStaffSession, adminOrDoctor, async (req: StaffAuthRequest, res: Response) => {
     try {
       const id = Number(req.params.id);
       const ok = await deleteExpense(id);
@@ -178,7 +192,7 @@ export function registerPractoRoutes(
       await logAudit(req.staff ?? null, 'delete', 'expense', String(id), `Deleted expense #${id}.`);
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to delete expense' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to delete expense') });
     }
   });
 
@@ -189,11 +203,11 @@ export function registerPractoRoutes(
       const labOrders = await listLabOrders(Number.isFinite(patientId) ? patientId : undefined);
       res.json({ labOrders });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load lab orders' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to load lab orders') });
     }
   });
 
-  app.post('/api/lab-orders', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+  app.post('/api/lab-orders', requireStaffSession, adminOrDoctor, async (req: StaffAuthRequest, res: Response) => {
     try {
       const body = req.body as Record<string, unknown>;
       const patientId = Number(body.patientId);
@@ -215,11 +229,11 @@ export function registerPractoRoutes(
       await logAudit(req.staff ?? null, 'create', 'lab_order', String(labOrder.id), `Ordered "${labOrder.testName}" for patient #${patientId}.`);
       res.status(201).json({ labOrder });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to create lab order' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to create lab order') });
     }
   });
 
-  app.patch('/api/lab-orders/:id', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+  app.patch('/api/lab-orders/:id', requireStaffSession, adminOrDoctor, async (req: StaffAuthRequest, res: Response) => {
     try {
       const id = Number(req.params.id);
       const body = req.body as Record<string, unknown>;
@@ -241,7 +255,7 @@ export function registerPractoRoutes(
       }
       res.json({ labOrder });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to update lab order' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to update lab order') });
     }
   });
 
@@ -252,11 +266,11 @@ export function registerPractoRoutes(
       const consentForms = await listConsentForms(Number.isFinite(patientId) ? patientId : undefined);
       res.json({ consentForms });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load consent forms' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to load consent forms') });
     }
   });
 
-  app.post('/api/consent-forms', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+  app.post('/api/consent-forms', requireStaffSession, adminOrDoctor, async (req: StaffAuthRequest, res: Response) => {
     try {
       const body = req.body as Record<string, unknown>;
       const patientId = Number(body.patientId);
@@ -280,7 +294,7 @@ export function registerPractoRoutes(
       await logAudit(req.staff ?? null, 'create', 'consent_form', String(consentForm.id), `Saved consent "${consentForm.title}" for patient #${patientId}.`);
       res.status(201).json({ consentForm });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save consent form' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to save consent form') });
     }
   });
 
@@ -291,11 +305,11 @@ export function registerPractoRoutes(
       const communications = await listCommunications(Number.isFinite(patientId) ? patientId : undefined);
       res.json({ communications });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to load communications' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to load communications') });
     }
   });
 
-  app.post('/api/communications', requireStaffSession, async (req: StaffAuthRequest, res: Response) => {
+  app.post('/api/communications', requireStaffSession, clinicalOrFrontDesk, async (req: StaffAuthRequest, res: Response) => {
     try {
       const body = req.body as Record<string, unknown>;
       const patientId = Number(body.patientId);
@@ -324,7 +338,7 @@ export function registerPractoRoutes(
       });
       res.status(201).json({ communication });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to save communication' });
+      res.status(500).json({ error: (console.error('[api]', error), 'Failed to save communication') });
     }
   });
 
@@ -343,6 +357,7 @@ export function registerPractoRoutes(
       await ensurePractoTables();
       await db.execute(sql`
         TRUNCATE TABLE
+          invoice_payments,
           patient_communications,
           consent_forms,
           lab_orders,
@@ -367,7 +382,7 @@ export function registerPractoRoutes(
       res.json({ ok: true });
     } catch (error) {
       res.status(500).json({
-        error: error instanceof Error ? error.message : 'Failed to reset clinic data',
+        error: (console.error('[api]', error), 'Failed to reset clinic data'),
       });
     }
   });

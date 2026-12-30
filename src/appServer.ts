@@ -2,12 +2,14 @@ import './services/loadEnv.ts';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { PrescriptionItem, ProcedureItem } from './db/schema.ts';
 import {
+  constantTimeEqual,
   hashPin,
   signStaffToken,
   verifyPin,
   verifyStaffToken,
   type StaffSessionPayload,
 } from './services/pinAuth.ts';
+import { encryptSecret } from './services/secretBox.ts';
 import { ensureClinicSeeded } from './db/seedData.ts';
 import {
   acknowledgeClinicAlert,
@@ -24,9 +26,11 @@ import {
   deleteClinicalTemplate,
   deletePatientAttachment,
   deletePatientCascade,
+  getAppointmentById,
   getClinicBackupByDate,
   getClinicSettings,
   getInvoiceById,
+  isPatientInDepartment,
   getPatientAttachment,
   getPatientFullRecord,
   getStaffProfileByCode,
@@ -95,11 +99,11 @@ export interface ClinicAppOptions {
   supportsWs?: boolean;
 }
 
-const requireStaffSession = (
+const requireStaffSession = async (
   req: StaffAuthRequest,
   res: Response,
   next: NextFunction,
-): void => {
+): Promise<void> => {
   const authHeader = req.headers.authorization;
   const bearer =
     authHeader && authHeader.startsWith('Bearer ')
@@ -120,12 +124,59 @@ const requireStaffSession = (
     res.status(401).json({ error: 'Invalid or expired staff PIN session' });
     return;
   }
-  req.staff = verified;
-  next();
+  // Check the staff profile on each request: deactivated staff and any staff
+  // profile updated after the token was signed (e.g. PIN changed) lose access at once.
+  try {
+    const profile = await getStaffProfileByCode(verified.code);
+    const updatedAtMs = profile?.updatedAt ? new Date(profile.updatedAt).getTime() : 0;
+    if (!profile || !profile.isActive) {
+      res.status(401).json({ error: 'This staff login is no longer active. Please sign in again.' });
+      return;
+    }
+    if (verified.iat < updatedAtMs) {
+      res.status(401).json({ error: 'Your login was changed. Please sign in again with your PIN.' });
+      return;
+    }
+    req.staff = {
+      ...verified,
+      name: profile.name,
+      role: profile.role,
+      department: profile.department,
+    };
+    next();
+  } catch (error) {
+    console.error('[staff-session]', error);
+    res.status(503).json({ error: 'Unable to verify staff session. Please try again.' });
+  }
 };
 
 export function createClinicApp(options: ClinicAppOptions = {}): express.Express {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', true);
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=()');
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob: https:",
+        "media-src 'self' data: blob:",
+        "connect-src 'self' https: wss: ws:",
+        "frame-src 'self' blob: data:",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+      ].join('; '),
+    );
+    next();
+  });
   app.use(express.json({ limit: '12mb' }));
 
   const broadcastEvent = options.broadcastEvent ?? (() => { });
@@ -291,7 +342,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         sentCount: 0,
         totalCount: 2,
         results: [],
-        error: error instanceof Error ? error.message : 'WhatsApp dispatch failed',
+        error: 'WhatsApp dispatch failed',
       };
     }
   };
@@ -333,7 +384,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         })),
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load staff profiles';
+      console.error('[api]', error);
+      const message = 'Failed to load staff profiles';
       res.status(500).json({ error: message });
     }
   });
@@ -348,19 +400,16 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       }
       await ensureClinicSeeded();
       const profile = await getStaffProfileByCode(code);
-      if (!profile || !profile.isActive) {
-        res.status(404).json({ error: 'Staff profile not found or inactive.' });
-        return;
-      }
-
       const envAdminPin = process.env['SUPER_ADMIN_PIN']?.trim();
-      const pinValid =
-        profile.code === 'super_admin' && envAdminPin && /^\d{4,6}$/.test(envAdminPin)
-          ? pin.trim() === envAdminPin
+      const pinValid = !profile || !profile.isActive
+        ? false
+        : profile.code === 'super_admin' && envAdminPin && /^\d{4,6}$/.test(envAdminPin)
+          ? constantTimeEqual(pin.trim(), envAdminPin)
           : verifyPin(pin.trim(), profile.pinHash);
 
-      if (!pinValid) {
-        res.status(401).json({ error: 'Incorrect PIN. Please try again.' });
+      // Same answer for unknown/inactive code and wrong PIN, so staff codes cannot be enumerated.
+      if (!profile || !profile.isActive || !pinValid) {
+        res.status(401).json({ error: 'Incorrect staff profile or PIN. Please try again.' });
         return;
       }
 
@@ -398,7 +447,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         },
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'PIN verification failed';
+      console.error('[api]', error);
+      const message = 'PIN verification failed';
       res.status(500).json({ error: message });
     }
   });
@@ -462,7 +512,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         },
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Neon Auth exchange failed';
+      console.error('[api]', error);
+      const message = 'Neon Auth exchange failed';
       res.status(500).json({ error: message });
     }
   });
@@ -472,6 +523,75 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     const parsed = Number(Array.isArray(raw) ? raw[0] : raw);
     if (Number.isInteger(parsed) && parsed > 0) return parsed;
     return getPrimaryClinicProfileId();
+  };
+
+  const doctorDepartmentOf = (
+    staff: StaffAuthRequest['staff'],
+  ): 'skin' | 'dental' | undefined =>
+    staff?.role === 'doctor' && (staff.department === 'skin' || staff.department === 'dental')
+      ? staff.department
+      : undefined;
+
+  // Single-record access check: department rule for doctors + active branch scope for all staff.
+  const enforceRecordAccess = async (
+    req: StaffAuthRequest,
+    res: Response,
+    kind: 'patient' | 'visit' | 'invoice' | 'appointment',
+    id: number,
+    recordDepartment?: string,
+  ): Promise<boolean> => {
+    const dept = doctorDepartmentOf(req.staff);
+    if (dept) {
+      if (kind === 'patient') {
+        const [inSkin, inDental] = await Promise.all([
+          isPatientInDepartment(id, 'skin'),
+          isPatientInDepartment(id, 'dental'),
+        ]);
+        const allowed = dept === 'skin' ? inSkin || !inDental : inDental || !inSkin;
+        if (!allowed) {
+          res.status(403).json({ error: 'You do not have access to this department record.' });
+          return false;
+        }
+      } else if (recordDepartment && recordDepartment !== dept) {
+        res.status(403).json({ error: 'You do not have access to this department record.' });
+        return false;
+      }
+    }
+    const activeProfileId = await resolveRequestProfileId(req);
+    if (activeProfileId) {
+      const scoped = await getProfileScopedIds(activeProfileId);
+      const set =
+        kind === 'patient'
+          ? scoped.patientIds
+          : kind === 'visit'
+            ? scoped.visitIds
+            : kind === 'invoice'
+              ? scoped.invoiceIds
+              : scoped.appointmentIds;
+      if (!set.has(id)) {
+        res.status(404).json({ error: 'Record not found.' });
+        return false;
+      }
+    }
+    return true;
+  };
+
+  // In-memory rate limiter (per client IP) for public write endpoints.
+  const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+  const isRateLimited = (key: string, limit: number, windowMs: number): boolean => {
+    const now = Date.now();
+    if (rateBuckets.size > 5000) {
+      for (const [k, v] of rateBuckets) {
+        if (v.resetAt <= now) rateBuckets.delete(k);
+      }
+    }
+    const bucket = rateBuckets.get(key);
+    if (!bucket || bucket.resetAt <= now) {
+      rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return false;
+    }
+    bucket.count += 1;
+    return bucket.count > limit;
   };
 
   // Authenticated Clinic Workspace Bootstrap
@@ -546,7 +666,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           alerts: alertList,
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to load clinic workspace';
+        console.error('[api]', error);
+        const message = 'Failed to load clinic workspace';
         res.status(500).json({ error: message });
       }
     },
@@ -638,7 +759,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           },
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to update staff profile';
+        console.error('[api]', error);
+        const message = 'Failed to update staff profile';
         res.status(500).json({ error: message });
       }
     },
@@ -667,7 +789,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         : rows;
       res.json({ patients: filteredRows });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to fetch patients';
+      console.error('[api]', error);
+      const message = 'Failed to fetch patients';
       res.status(500).json({ error: message });
     }
   });
@@ -682,6 +805,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Invalid patient ID' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'patient', patientId))) return;
         const queryDept =
           req.query['department'] === 'skin' || req.query['department'] === 'dental'
             ? req.query['department']
@@ -694,7 +818,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         const record = await getPatientFullRecord(patientId, enforcedDept);
         res.json({ visits: record.visits, invoices: record.invoices });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to fetch patient history';
+        console.error('[api]', error);
+        const message = 'Failed to fetch patient history';
         res.status(500).json({ error: message });
       }
     },
@@ -748,7 +873,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       );
       res.status(reusedExisting ? 200 : 201).json({ patient, reusedExisting });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to register patient';
+      console.error('[api]', error);
+      const message = 'Failed to register patient';
       res.status(500).json({ error: message });
     }
   });
@@ -759,6 +885,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     requireStaffSession,
     async (req: StaffAuthRequest, res: Response) => {
       try {
+        if (!['super_admin', 'doctor'].includes(req.staff?.role ?? '')) {
+          res.status(403).json({ error: 'Only Doctors and Super Admin can merge patients.' });
+          return;
+        }
         const body = req.body as { primaryId?: number; duplicateId?: number };
         const primaryId = Number(body.primaryId);
         const duplicateId = Number(body.duplicateId);
@@ -778,7 +908,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.json(result);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to merge patient records';
+        console.error('[api]', error);
+        const message = 'Failed to merge patient records';
         res.status(500).json({ error: message });
       }
     },
@@ -790,7 +921,11 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     requireStaffSession,
     async (req: StaffAuthRequest, res: Response) => {
       try {
-        const body = req.body as {
+        if (req.staff?.role !== 'super_admin') {
+        res.status(403).json({ error: 'Only Super Admin can transfer patients to another branch.' });
+        return;
+      }
+      const body = req.body as {
           patientIds?: unknown[];
           targetProfileId?: number;
         };
@@ -829,8 +964,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           targetProfile: result.targetProfile,
         });
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Failed to transfer patients to branch';
+        console.error('[api]', error);
+        const message = 'Failed to transfer patients to branch';
         res.status(500).json({ error: message });
       }
     },
@@ -853,7 +988,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         }
         res.json({ items: Array.isArray(items) ? items : [] });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to load favourite medicines';
+        console.error('[api]', error);
+        const message = 'Failed to load favourite medicines';
         res.status(500).json({ error: message });
       }
     },
@@ -879,7 +1015,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         await saveClinicSettings({ [`favMeds_${code}`]: JSON.stringify(cleanItems) });
         res.json({ items: cleanItems });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to save favourite medicines';
+        console.error('[api]', error);
+        const message = 'Failed to save favourite medicines';
         res.status(500).json({ error: message });
       }
     },
@@ -895,6 +1032,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Invalid patient ID' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'patient', id))) return;
         const body = req.body as {
           fullName?: string;
           age?: number;
@@ -925,7 +1063,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.json({ patient: updated });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to update patient';
+        console.error('[api]', error);
+        const message = 'Failed to update patient';
         res.status(500).json({ error: message });
       }
     },
@@ -945,6 +1084,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Invalid patient ID' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'patient', id))) return;
         const deleted = await deletePatientCascade(id);
         if (!deleted) {
           res.status(404).json({ error: 'Patient not found' });
@@ -960,7 +1100,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.json({ ok: true, deletedId: deleted.id, patient: deleted });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to delete patient';
+        console.error('[api]', error);
+        const message = 'Failed to delete patient';
         res.status(500).json({ error: message });
       }
     },
@@ -987,7 +1128,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       });
       res.json({ visits: filtered });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to fetch visits';
+      console.error('[api]', error);
+      const message = 'Failed to fetch visits';
       res.status(500).json({ error: message });
     }
   });
@@ -1021,6 +1163,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Selected doctor does not match department.' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'patient', Number(body.patientId)))) return;
 
         const directExamine = req.staff?.role === 'doctor' && body.directExamine !== false;
 
@@ -1076,7 +1219,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.status(201).json({ visit });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to check in patient';
+        console.error('[api]', error);
+        const message = 'Failed to check in patient';
         res.status(500).json({ error: message });
       }
     },
@@ -1165,7 +1309,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
 
         res.status(201).json(result);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to save past entry';
+        console.error('[api]', error);
+        const message = 'Failed to save past entry';
         res.status(500).json({ error: message });
       }
     },
@@ -1283,7 +1428,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           errors,
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Bulk import failed';
+        console.error('[api]', error);
+        const message = 'Bulk import failed';
         res.status(500).json({ error: message });
       }
     },
@@ -1301,6 +1447,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(404).json({ error: 'Source visit not found' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'visit', sourceId, sourceVisit.department))) return;
         const body = req.body as {
           targetDepartment?: 'skin' | 'dental';
           targetDoctorCode?: string;
@@ -1345,7 +1492,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.status(201).json({ visit: referralVisit });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to create referral';
+        console.error('[api]', error);
+        const message = 'Failed to create referral';
         res.status(500).json({ error: message });
       }
     },
@@ -1367,6 +1515,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(404).json({ error: 'Visit not found' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'visit', visitId, existing.department))) return;
 
         const staff = req.staff!;
         if (
@@ -1501,7 +1650,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.json({ visit: updatedVisit, invoice: createdOrUpdatedInvoice });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to update consultation';
+        console.error('[api]', error);
+        const message = 'Failed to update consultation';
         res.status(500).json({ error: message });
       }
     },
@@ -1531,6 +1681,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Patient, doctor, date, and time slot are required.' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'patient', Number(body.patientId)))) return;
         const created = await createAppointment({
           patientId: Number(body.patientId),
           department: body.department,
@@ -1556,7 +1707,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.status(201).json({ appointment: created });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to book appointment';
+        console.error('[api]', error);
+        const message = 'Failed to book appointment';
         res.status(500).json({ error: message });
       }
     },
@@ -1568,6 +1720,12 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     async (req: StaffAuthRequest, res: Response) => {
       try {
         const apptId = Number(req.params['id']);
+        const existingAppt = await getAppointmentById(apptId);
+        if (!existingAppt) {
+          res.status(404).json({ error: 'Appointment not found' });
+          return;
+        }
+        if (!(await enforceRecordAccess(req, res, 'appointment', apptId, existingAppt.department))) return;
         const updatedAppt = await updateAppointmentStatus(apptId, 'checked_in');
         if (!updatedAppt) {
           res.status(404).json({ error: 'Appointment not found' });
@@ -1616,7 +1774,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.json({ appointment: updatedAppt, visit });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to check in appointment';
+        console.error('[api]', error);
+        const message = 'Failed to check in appointment';
         res.status(500).json({ error: message });
       }
     },
@@ -1628,6 +1787,12 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
     async (req: StaffAuthRequest, res: Response) => {
       try {
         const apptId = Number(req.params['id']);
+        const existingAppt = await getAppointmentById(apptId);
+        if (!existingAppt) {
+          res.status(404).json({ error: 'Appointment not found' });
+          return;
+        }
+        if (!(await enforceRecordAccess(req, res, 'appointment', apptId, existingAppt.department))) return;
         const { status } = req.body as { status?: 'scheduled' | 'checked_in' | 'cancelled' };
         if (!status) {
           res.status(400).json({ error: 'Status is required.' });
@@ -1648,7 +1813,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.json({ appointment: updated });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to update appointment';
+        console.error('[api]', error);
+        const message = 'Failed to update appointment';
         res.status(500).json({ error: message });
       }
     },
@@ -1674,7 +1840,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       });
       res.json({ invoices: filtered });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to fetch invoices';
+      console.error('[api]', error);
+      const message = 'Failed to fetch invoices';
       res.status(500).json({ error: message });
     }
   });
@@ -1693,15 +1860,24 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Invalid invoice ID' });
           return;
         }
+        const existingInvoice = await getInvoiceById(invoiceId);
+        if (!existingInvoice) {
+          res.status(404).json({ error: 'Invoice not found' });
+          return;
+        }
+        if (!(await enforceRecordAccess(req, res, 'invoice', invoiceId, existingInvoice.department))) return;
         const body = req.body as {
           discount?: number;
           paidAmount?: number;
           paymentMode?: string;
+          note?: string;
         };
         const updatedInvoice = await settleInvoicePayment(invoiceId, {
           discount: Number(body.discount ?? 0),
           paidAmount: Number(body.paidAmount ?? 0),
           paymentMode: body.paymentMode || 'Cash',
+          note: typeof body.note === 'string' ? body.note : undefined,
+          receivedBy: req.staff?.name || req.staff?.code || '',
         });
         if (!updatedInvoice) {
           res.status(404).json({ error: 'Invoice not found' });
@@ -1732,7 +1908,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
 
         res.json({ invoice: updatedInvoice, visit: updatedVisit, whatsapp: null });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to settle payment';
+        console.error('[api]', error);
+        const message = 'Failed to settle payment';
         res.status(500).json({ error: message });
       }
     },
@@ -1759,6 +1936,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(404).json({ error: 'Visit not found' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'invoice', invoiceId, inv.department))) return;
         const staffList = await listPublicStaffProfiles();
         const doctor = staffList.find((s) => s.code === visit.doctorCode);
         const pdf = await generateInvoicePdf(
@@ -1771,7 +1949,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         res.setHeader('Content-Disposition', `attachment; filename="Bill-${safeInv}.pdf"`);
         res.send(pdf);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to generate bill PDF';
+        console.error('[api]', error);
+        const message = 'Failed to generate bill PDF';
         res.status(500).json({ error: message });
       }
     },
@@ -1793,6 +1972,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(404).json({ error: 'Visit not found' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'visit', visitId, visit.department))) return;
         const staffList = await listPublicStaffProfiles();
         const doctor = staffList.find((s) => s.code === visit.doctorCode);
         const pdf = await generatePrescriptionPdf(
@@ -1807,7 +1987,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.send(pdf);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to generate prescription PDF';
+        console.error('[api]', error);
+        const message = 'Failed to generate prescription PDF';
         res.status(500).json({ error: message });
       }
     },
@@ -1834,10 +2015,12 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(404).json({ error: 'Visit not found' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'invoice', invoiceId, inv.department))) return;
         const result = await dispatchWhatsAppBundle(inv, visit, req.staff);
         res.json({ whatsapp: result });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to send WhatsApp PDFs';
+        console.error('[api]', error);
+        const message = 'Failed to send WhatsApp PDFs';
         res.status(500).json({ error: message });
       }
     },
@@ -1851,7 +2034,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       const logs = await listWhatsAppLogs(limit);
       res.json({ logs });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load WhatsApp logs';
+      console.error('[api]', error);
+      const message = 'Failed to load WhatsApp logs';
       res.status(500).json({ error: message });
     }
   });
@@ -1894,7 +2078,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.status(201).json({ template: created });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to create template';
+        console.error('[api]', error);
+        const message = 'Failed to create template';
         res.status(500).json({ error: message });
       }
     },
@@ -1919,7 +2104,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         await logAudit(req.staff, 'delete', 'template', id, `Deleted clinical template #${id}.`);
         res.json(result);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to delete template';
+        console.error('[api]', error);
+        const message = 'Failed to delete template';
         res.status(500).json({ error: message });
       }
       },
@@ -1950,7 +2136,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       broadcastEvent('alert:created', created);
       res.status(201).json({ alert: created });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to send clinic alert';
+      console.error('[api]', error);
+      const message = 'Failed to send clinic alert';
       res.status(500).json({ error: message });
     }
   });
@@ -1973,7 +2160,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         broadcastEvent('alert:updated', updated);
         res.json({ alert: updated });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to acknowledge alert';
+        console.error('[api]', error);
+        const message = 'Failed to acknowledge alert';
         res.status(500).json({ error: message });
       }
     },
@@ -1992,7 +2180,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         }
         res.json(sealed);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to seal live query';
+        console.error('[api]', error);
+        const message = 'Failed to seal live query';
         res.status(500).json({ error: message });
       }
     },
@@ -2007,7 +2196,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         const status = await getNeonServicesHealth();
         res.json(status);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to inspect Neon services';
+        console.error('[api]', error);
+        const message = 'Failed to inspect Neon services';
         res.status(500).json({ error: message });
       }
     },
@@ -2022,8 +2212,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         const pulse = await invokeClinicPulseFunction(date);
         res.json(pulse);
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Failed to invoke clinicpulse function';
+        console.error('[api]', error);
+        const message = 'Failed to invoke clinicpulse function';
         res.status(500).json({ error: message });
       }
     },
@@ -2038,7 +2228,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         const catalog = await listAiGatewayModels();
         res.json(catalog);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to load AI Gateway catalog';
+        console.error('[api]', error);
+        const message = 'Failed to load AI Gateway catalog';
         res.status(500).json({ error: message });
       }
     },
@@ -2074,7 +2265,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         }
         res.json(result);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to generate care sheet';
+        console.error('[api]', error);
+        const message = 'Failed to generate care sheet';
         res.status(500).json({ error: message });
       }
     },
@@ -2096,7 +2288,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           const current = docVisits.find((v) => v.status === 'in_consultation') ?? null;
           const allWaiting = docVisits.filter((v) => v.status === 'waiting' && v.tokenNumber > 0);
           const waiting = allWaiting.slice(0, 6);
-          const firstName = (current?.patientName ?? '').trim().split(/\s+/)[0] || null;
+          const nameWords = (current?.patientName ?? '').trim().split(/\s+/).filter(Boolean);
+          const initials = nameWords.length
+            ? nameWords.map((w) => `${w[0].toUpperCase()}.`).join(' ')
+            : null;
           const waitingCount = allWaiting.length;
           return {
             code: doc.code,
@@ -2104,7 +2299,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             credentials: doc.credentials,
             department: doc.department,
             currentToken: current && current.tokenNumber > 0 ? current.tokenNumber : null,
-            currentPatientName: firstName,
+            currentPatientName: initials,
             waitingTokens: waiting.map((v) => v.tokenNumber),
             waitingCount,
             estimatedWaitMinutes: waitingCount * 10,
@@ -2136,7 +2331,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         },
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load token display';
+      console.error('[api]', error);
+      const message = 'Failed to load token display';
       res.status(500).json({ error: message });
     }
   });
@@ -2174,7 +2370,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         isDoctorSpecific: false,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load UPI settings';
+      console.error('[api]', error);
+      const message = 'Failed to load UPI settings';
       res.status(500).json({ error: message });
     }
   });
@@ -2185,7 +2382,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       const settings = await getClinicSettings();
       res.json({ settings: buildSettingsPayload(settings) });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load settings';
+      console.error('[api]', error);
+      const message = 'Failed to load settings';
       res.status(500).json({ error: message });
     }
   });
@@ -2297,7 +2495,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         updates['whatsappCountryCode'] = cc.slice(0, 4);
       }
       if (typeof body.whatsappAccessToken === 'string' && body.whatsappAccessToken.trim() !== '') {
-        updates['whatsappAccessToken'] = body.whatsappAccessToken.trim();
+        updates['whatsappAccessToken'] = encryptSecret(body.whatsappAccessToken.trim());
       }
       if (body.receiptGenerationEnabled !== undefined) {
         updates['receiptGenerationEnabled'] = body.receiptGenerationEnabled ? 'true' : 'false';
@@ -2328,7 +2526,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       );
       res.json({ settings: payload });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to save settings';
+      console.error('[api]', error);
+      const message = 'Failed to save settings';
       res.status(500).json({ error: message });
     }
   });
@@ -2344,6 +2543,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Invalid patient ID' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'patient', patientId))) return;
         const rows = await listPatientAttachments(patientId);
         const storageConfigured = isPatientStorageConfigured();
         const attachments = await Promise.all(
@@ -2371,9 +2571,10 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             };
           }),
         );
-        res.json({ attachments, storageConfigured: true });
+        res.json({ attachments, storageConfigured });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to load attachments';
+        console.error('[api]', error);
+        const message = 'Failed to load attachments';
         res.status(500).json({ error: message });
       }
     },
@@ -2389,6 +2590,7 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Invalid patient ID' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'patient', patientId))) return;
         const body = req.body as {
           fileName?: string;
           mimeType?: string;
@@ -2475,7 +2677,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           },
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to upload attachment';
+        console.error('[api]', error);
+        const message = 'Failed to upload attachment';
         res.status(500).json({ error: message });
       }
     },
@@ -2491,11 +2694,16 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
           res.status(400).json({ error: 'Invalid attachment ID' });
           return;
         }
+        if (!['super_admin', 'doctor'].includes(req.staff?.role ?? '')) {
+          res.status(403).json({ error: 'Only Doctors and Super Admin can delete attachments.' });
+          return;
+        }
         const row = await getPatientAttachment(id);
         if (!row) {
           res.status(404).json({ error: 'Attachment not found' });
           return;
         }
+        if (!(await enforceRecordAccess(req, res, 'patient', row.patientId))) return;
         if (!row.storageKey.startsWith('data:') && isPatientStorageConfigured()) {
           try {
             await deletePatientFile(row.storageKey);
@@ -2513,7 +2721,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.json({ deletedId: id });
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to delete attachment';
+        console.error('[api]', error);
+        const message = 'Failed to delete attachment';
         res.status(500).json({ error: message });
       }
     },
@@ -2570,7 +2779,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       );
       res.status(201).json({ call });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to call token on TV';
+      console.error('[api]', error);
+      const message = 'Failed to call token on TV';
       res.status(500).json({ error: message });
     }
   });
@@ -2597,7 +2807,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         doctors,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load booking options';
+      console.error('[api]', error);
+      const message = 'Failed to load booking options';
       res.status(500).json({ error: message });
     }
   });
@@ -2628,6 +2839,12 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       const doctorCode = (body.doctorCode ?? '').trim();
       const appointmentDate = (body.appointmentDate ?? '').trim();
       const timeSlot = (body.timeSlot ?? '').trim();
+
+      const clientIp = req.ip || 'unknown';
+      if (isRateLimited(`public-booking:${clientIp}`, 5, 10 * 60 * 1000)) {
+        res.status(429).json({ error: 'Too many booking requests. Please try again in a few minutes.' });
+        return;
+      }
 
       if (!fullName || fullName.length > 100) {
         res.status(400).json({ error: 'Please enter the patient full name.' });
@@ -2666,7 +2883,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         phone,
         city: (body.city ?? '').trim() || 'Khamgaon',
       });
-      const activeProfileId = await resolveRequestProfileId(req);
+      // Public bookings always belong to the primary clinic, never a header-selected branch.
+      const activeProfileId = await getPrimaryClinicProfileId();
       if (activeProfileId && !reusedExisting) {
         await tagRecordProfile('patients', patient.id, activeProfileId);
       }
@@ -2707,10 +2925,11 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
             status: created.status,
           }
           : null,
-        patient: { fullName: patient.fullName, uhid: patient.uhid },
+        patient: { fullName: patient.fullName, ...(reusedExisting ? {} : { uhid: patient.uhid }) },
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to book appointment';
+      console.error('[api]', error);
+      const message = 'Failed to book appointment';
       res.status(500).json({ error: message });
     }
   });
@@ -2727,7 +2946,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       const logs = await listAuditLogs(limit);
       res.json({ logs });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load audit logs';
+      console.error('[api]', error);
+      const message = 'Failed to load audit logs';
       res.status(500).json({ error: message });
     }
   });
@@ -2742,7 +2962,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       const backups = await listClinicBackups();
       res.json({ backups, today: getTodayYmd() });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to load backups';
+      console.error('[api]', error);
+      const message = 'Failed to load backups';
       res.status(500).json({ error: message });
     }
   });
@@ -2764,7 +2985,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       );
       res.status(201).json({ backup });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Backup failed';
+      console.error('[api]', error);
+      const message = 'Backup failed';
       res.status(500).json({ error: message });
     }
   });
@@ -2795,7 +3017,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
         );
         res.send(row.payload);
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to download backup';
+        console.error('[api]', error);
+        const message = 'Failed to download backup';
         res.status(500).json({ error: message });
       }
     },
@@ -2807,14 +3030,18 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       const secret = process.env['CRON_SECRET']?.trim();
       const auth = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
       const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-      const isVercelCron = typeof req.headers['x-vercel-cron'] !== 'undefined';
       let allowed = false;
-      if (secret) {
-        allowed = bearer === secret;
-      } else if (isVercelCron) {
+      if (secret && bearer && constantTimeEqual(bearer, secret)) {
         allowed = true;
       } else if (bearer) {
-        allowed = verifyStaffToken(bearer)?.role === 'super_admin';
+        const staffToken = verifyStaffToken(bearer);
+        const profile = staffToken ? await getStaffProfileByCode(staffToken.code).catch(() => null) : null;
+        allowed = Boolean(
+          staffToken?.role === 'super_admin' &&
+            profile?.isActive &&
+            profile.role === 'super_admin' &&
+            staffToken.iat >= (profile.updatedAt ? new Date(profile.updatedAt).getTime() : 0),
+        );
       }
       if (!allowed) {
         res.status(403).json({ error: 'Forbidden' });
@@ -2831,7 +3058,8 @@ export function createClinicApp(options: ClinicAppOptions = {}): express.Express
       );
       res.json({ ok: true, backup });
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Automatic backup failed';
+      console.error('[api]', error);
+      const message = 'Automatic backup failed';
       res.status(500).json({ error: message });
     }
   });

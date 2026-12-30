@@ -182,18 +182,25 @@ export function EmrExtrasPanel({
     if (!win) return;
     const clinicName = activeProfile?.name || 'Chaudhari Skin & Dental Care Clinic';
     const city = activeProfile?.city || 'Khamgaon';
+    const esc = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     win.document.write(`
-      <html><head><title>${c.title}</title></head>
+      <html><head><title>${esc(c.title)}</title></head>
       <body style="font-family:system-ui,sans-serif;padding:32px;color:#1e293b;">
-        <h2 style="margin:0;color:#28328c;">${clinicName}</h2>
-        <p style="margin:4px 0 20px;font-size:13px;color:#475569;">${city}${activeProfile?.address ? ' · ' + activeProfile.address : ''}</p>
+        <h2 style="margin:0;color:#28328c;">${esc(clinicName)}</h2>
+        <p style="margin:4px 0 20px;font-size:13px;color:#475569;">${esc(city)}${activeProfile?.address ? ' · ' + esc(activeProfile.address) : ''}</p>
         <hr style="border:none;border-top:1px solid #cbd5e1;margin-bottom:20px;"/>
-        <h3>${c.title}</h3>
-        <p><strong>Patient:</strong> ${patientName}</p>
-        <p><strong>Procedure:</strong> ${c.procedureName}</p>
-        <p style="line-height:1.7;margin:16px 0;">${c.content}</p>
+        <h3>${esc(c.title)}</h3>
+        <p><strong>Patient:</strong> ${esc(patientName)}</p>
+        <p><strong>Procedure:</strong> ${esc(c.procedureName)}</p>
+        <p style="line-height:1.7;margin:16px 0;white-space:pre-wrap;">${esc(c.content)}</p>
         <div style="margin-top:40px;display:flex;justify-content:space-between;">
-          <div><strong>Signed By:</strong> ${c.signedBy}<br/><small>${new Date(c.signedAt).toLocaleString('en-IN')}</small></div>
+          <div><strong>Signed By:</strong> ${esc(c.signedBy)}<br/><small>${esc(new Date(c.signedAt).toLocaleString('en-IN'))}</small></div>
           <div style="border-top:1px solid #334155;padding-top:4px;min-width:160px;text-align:center;">Signature</div>
         </div>
         <script>window.print();</script>

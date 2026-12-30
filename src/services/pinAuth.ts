@@ -12,11 +12,18 @@ export interface StaffSessionPayload {
 function resolveSessionSecret(): string {
   const explicit = process.env['STAFF_SESSION_SECRET']?.trim();
   if (explicit) return explicit;
-  const seed = process.env['NEON_REALTIME_SECRET']?.trim() || process.env['DATABASE_URL']?.trim();
+  const seed = process.env['NEON_REALTIME_SECRET']?.trim();
   if (seed) {
     return crypto.createHmac('sha256', 'chaudhari-clinic-session-key').update(seed).digest('hex');
   }
   return crypto.randomBytes(32).toString('hex');
+}
+
+/** Constant-time string compare for secrets (PINs, cron secret). */
+export function constantTimeEqual(a: string, b: string): boolean {
+  const ha = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hb = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(ha, hb);
 }
 
 const SESSION_SECRET = resolveSessionSecret();
@@ -48,7 +55,7 @@ export function signStaffToken(staff: {
   const payload: StaffSessionPayload = {
     ...staff,
     iat: now,
-    exp: now + 365 * 24 * 60 * 60 * 1000, // Persistent 1-year session (logout only on explicit click)
+    exp: now + 24 * 60 * 60 * 1000, // 24-hour session; PIN change or deactivation revokes it early
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const signature = crypto

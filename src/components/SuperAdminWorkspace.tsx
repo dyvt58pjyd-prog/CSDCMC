@@ -490,17 +490,18 @@ export function SuperAdminWorkspace({
   };
 
   const metrics = useMemo(() => {
-    const paidInvoices = invoices.filter((i) => i.status === 'paid');
-    const totalRevenue = paidInvoices.reduce((acc, i) => acc + i.paidAmount, 0);
-    const skinRevenue = paidInvoices
+    // Collected = all money received, including partial payments.
+    const totalRevenue = invoices.reduce((acc, i) => acc + i.paidAmount, 0);
+    const skinRevenue = invoices
       .filter((i) => i.department === 'skin')
       .reduce((acc, i) => acc + i.paidAmount, 0);
-    const dentalRevenue = paidInvoices
+    const dentalRevenue = invoices
       .filter((i) => i.department === 'dental')
       .reduce((acc, i) => acc + i.paidAmount, 0);
-    const pendingTotal = invoices
-      .filter((i) => i.status !== 'paid')
-      .reduce((acc, i) => acc + (i.total - i.paidAmount), 0);
+    const pendingTotal = invoices.reduce(
+      (acc, i) => acc + Math.max(0, i.total - i.paidAmount),
+      0,
+    );
 
     return {
       totalRevenue,

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createClinicApp } from './src/appServer.ts';
 import { verifyStaffToken } from './src/services/pinAuth.ts';
+import { getStaffProfileByCode } from './src/db/queries.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -59,10 +60,18 @@ async function startServer() {
             ws.close(4003, 'Unauthorized');
             return;
           }
-          isAuthed = true;
-          clearTimeout(authTimeout);
-          authenticatedSockets.add(ws);
-          ws.send(JSON.stringify({ type: 'sync:ready', timestamp: Date.now() }));
+          void (async () => {
+            const profile = await getStaffProfileByCode(verified.code).catch(() => null);
+            const updatedAtMs = profile?.updatedAt ? new Date(profile.updatedAt).getTime() : 0;
+            if (!profile || !profile.isActive || verified.iat < updatedAtMs) {
+              ws.close(4003, 'Unauthorized');
+              return;
+            }
+            isAuthed = true;
+            clearTimeout(authTimeout);
+            authenticatedSockets.add(ws);
+            ws.send(JSON.stringify({ type: 'sync:ready', timestamp: Date.now() }));
+          })();
         } else if (msg.type === 'ping') {
           ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
         }

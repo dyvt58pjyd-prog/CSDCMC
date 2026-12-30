@@ -17,11 +17,13 @@ import {
 import type {
   ClinicExpenseRecord,
   ClinicProfileRecord,
+  InvoicePaymentRecord,
   InvoiceRecord,
   StaffProfile,
   VisitRecord,
 } from '../types/clinic.ts';
 import { formatToken, getTodayYmd } from '../utils/clinicLogic.ts';
+import { classifyPaymentMode, getInvoiceDate, getInvoicePayments } from '../utils/billing.ts';
 
 interface ReportsAndExpensesPanelProps {
   invoices: InvoiceRecord[];
@@ -65,19 +67,6 @@ function formatReadableDate(ymd: string, today: string, yesterday: string): stri
     month: 'short',
     year: 'numeric',
   });
-}
-
-function classifyPaymentMode(mode?: string): 'cash' | 'upi' | 'card' {
-  const m = (mode || '').toLowerCase();
-  if (m.includes('upi') || m.includes('gpay') || m.includes('phonepe') || m.includes('paytm')) {
-    return 'upi';
-  }
-  if (m.includes('card')) return 'card';
-  return 'cash';
-}
-
-function getInvoiceDate(inv: InvoiceRecord): string {
-  return inv.visit?.visitDate || inv.createdAt.slice(0, 10);
 }
 
 export function ReportsAndExpensesPanel({
@@ -188,6 +177,19 @@ export function ReportsAndExpensesPanel({
     [expenses, fromDate, toDate],
   );
 
+  // Money-in rows (payment history) whose payment date falls in the selected range.
+  const filteredPayments = useMemo(() => {
+    const entries: Array<{ inv: InvoiceRecord; payment: InvoicePaymentRecord }> = [];
+    for (const inv of deptScopedInvoices) {
+      for (const payment of getInvoicePayments(inv)) {
+        if (payment.paidOn >= fromDate && payment.paidOn <= toDate) {
+          entries.push({ inv, payment });
+        }
+      }
+    }
+    return entries;
+  }, [deptScopedInvoices, fromDate, toDate]);
+
   const summary = useMemo(() => {
     let billed = 0;
     let collected = 0;
@@ -196,16 +198,18 @@ export function ReportsAndExpensesPanel({
     let upi = 0;
     let card = 0;
 
+    // Billed and pending follow the bill (visit) date.
     for (const inv of filteredInvoices) {
       billed += inv.total;
-      collected += inv.paidAmount;
       pending += Math.max(0, inv.total - inv.paidAmount);
-      if (inv.paidAmount > 0) {
-        const bucket = classifyPaymentMode(inv.paymentMode);
-        if (bucket === 'upi') upi += inv.paidAmount;
-        else if (bucket === 'card') card += inv.paidAmount;
-        else cash += inv.paidAmount;
-      }
+    }
+    // Collections follow the payment date and each payment's own mode.
+    for (const { payment } of filteredPayments) {
+      collected += payment.amount;
+      const bucket = classifyPaymentMode(payment.paymentMode);
+      if (bucket === 'upi') upi += payment.amount;
+      else if (bucket === 'card') card += payment.amount;
+      else cash += payment.amount;
     }
 
     const totalExpenses = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
@@ -224,37 +228,49 @@ export function ReportsAndExpensesPanel({
       netCashInDrawer: cash - cashExpenses,
       net: collected - totalExpenses,
     };
-  }, [filteredInvoices, filteredExpenses]);
+  }, [filteredInvoices, filteredPayments, filteredExpenses]);
 
-  // Day-wise collection table (always shows Cash, UPI, Card, Total separated per day)
+  // Day-wise collection table: rows come from payment dates; pending comes from bill dates.
   const dayWiseRows = useMemo(() => {
     const map = new Map<
       string,
       { date: string; count: number; cash: number; upi: number; card: number; total: number; pending: number }
     >();
-    const source =
-      range === 'today' || range === 'yesterday' || range === 'custom'
-        ? deptScopedInvoices.filter((inv) => getInvoiceDate(inv) >= subtractDays(today, 13))
-        : filteredInvoices;
-
-    for (const inv of source) {
-      const date = getInvoiceDate(inv);
-      const row =
-        map.get(date) ?? { date, count: 0, cash: 0, upi: 0, card: 0, total: 0, pending: 0 };
-      row.count += 1;
-      row.total += inv.paidAmount;
-      row.pending += Math.max(0, inv.total - inv.paidAmount);
-      if (inv.paidAmount > 0) {
-        const bucket = classifyPaymentMode(inv.paymentMode);
-        if (bucket === 'upi') row.upi += inv.paidAmount;
-        else if (bucket === 'card') row.card += inv.paidAmount;
-        else row.cash += inv.paidAmount;
+    const singleDay = range === 'today' || range === 'yesterday' || range === 'custom';
+    const recentStart = subtractDays(today, 13);
+    const windowFrom = singleDay ? (selectedDate < recentStart ? selectedDate : recentStart) : fromDate;
+    const windowTo = singleDay ? (selectedDate > today ? selectedDate : today) : toDate;
+    const ensureRow = (date: string) => {
+      let row = map.get(date);
+      if (!row) {
+        row = { date, count: 0, cash: 0, upi: 0, card: 0, total: 0, pending: 0 };
+        map.set(date, row);
       }
-      map.set(date, row);
+      return row;
+    };
+
+    for (const inv of deptScopedInvoices) {
+      for (const payment of getInvoicePayments(inv)) {
+        if (payment.paidOn < windowFrom || payment.paidOn > windowTo) continue;
+        const row = ensureRow(payment.paidOn);
+        row.count += 1;
+        row.total += payment.amount;
+        const bucket = classifyPaymentMode(payment.paymentMode);
+        if (bucket === 'upi') row.upi += payment.amount;
+        else if (bucket === 'card') row.card += payment.amount;
+        else row.cash += payment.amount;
+      }
+    }
+    const pendingSource = singleDay ? deptScopedInvoices : filteredInvoices;
+    for (const inv of pendingSource) {
+      const date = getInvoiceDate(inv);
+      if (date < windowFrom || date > windowTo) continue;
+      const due = Math.max(0, inv.total - inv.paidAmount);
+      if (due > 0) ensureRow(date).pending += due;
     }
 
     return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
-  }, [deptScopedInvoices, filteredInvoices, range, today]);
+  }, [deptScopedInvoices, filteredInvoices, range, today, selectedDate, fromDate, toDate]);
 
   // Patient list for selectedDate merged with their invoice/payment status
   const selectedDayPatients = useMemo(() => {
@@ -337,20 +353,22 @@ export function ReportsAndExpensesPanel({
 
   const exportCsv = () => {
     const rows = [
-      ['Date', 'Token / Invoice', 'Patient Name', 'Department', 'Doctor', 'Cash (INR)', 'UPI (INR)', 'Card (INR)', 'Total Paid (INR)', 'Pending (INR)'],
-      ...filteredInvoices.map((i) => {
-        const bucket = i.paidAmount > 0 ? classifyPaymentMode(i.paymentMode) : null;
+      ['Payment Date', 'Bill Date', 'Invoice No', 'Patient Name', 'Department', 'Doctor', 'Payment Mode', 'Amount Received (INR)', 'Note'],
+      ...filteredPayments.flatMap(({ inv, payment }) => {
+        const bucket = classifyPaymentMode(payment.paymentMode);
+        const modeLabel = bucket === 'upi' ? 'UPI' : bucket === 'card' ? 'Card' : 'Cash';
         return [
-          getInvoiceDate(i),
-          i.invoiceNumber,
-          i.patient.fullName,
-          i.department.toUpperCase(),
-          staff.find((s) => s.code === i.doctorCode)?.name || i.doctorCode,
-          bucket === 'cash' ? String(i.paidAmount) : '0',
-          bucket === 'upi' ? String(i.paidAmount) : '0',
-          bucket === 'card' ? String(i.paidAmount) : '0',
-          String(i.paidAmount),
-          String(Math.max(0, i.total - i.paidAmount)),
+          [
+            payment.paidOn,
+            getInvoiceDate(inv),
+            inv.invoiceNumber,
+            inv.patient.fullName,
+            inv.department.toUpperCase(),
+            staff.find((s) => s.code === inv.doctorCode)?.name || inv.doctorCode,
+            modeLabel,
+            String(payment.amount),
+            payment.note || '',
+          ],
         ];
       }),
     ];
@@ -624,7 +642,7 @@ export function ReportsAndExpensesPanel({
                         Card ₹{row.card.toLocaleString('en-IN')}
                       </span>
                     )}
-                    <span className="text-slate-500 ml-auto">{row.count} bills</span>
+                    <span className="text-slate-500 ml-auto">{row.count} payments</span>
                   </div>
                 </button>
               );

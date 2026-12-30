@@ -59,6 +59,17 @@ export interface VisitRecord {
   patient: PatientRecord;
 }
 
+export interface InvoicePaymentRecord {
+  id: number;
+  invoiceId: number;
+  amount: number;
+  paymentMode: string;
+  paidOn: string; // YYYY-MM-DD in clinic time (IST)
+  receivedBy: string;
+  note: string;
+  createdAt: string;
+}
+
 export interface InvoiceRecord {
   id: number;
   invoiceNumber: string;
@@ -75,6 +86,7 @@ export interface InvoiceRecord {
   status: 'unpaid' | 'partial' | 'paid';
   createdAt: string;
   paidAt: string | null;
+  payments?: InvoicePaymentRecord[];
   patient: PatientRecord;
   visit: Omit<VisitRecord, 'patient'>;
 }

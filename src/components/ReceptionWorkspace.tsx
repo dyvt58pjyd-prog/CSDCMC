@@ -29,8 +29,10 @@ import {
   formatToken,
   getDoctorShortName,
   getStatusLabel,
+  getTodayYmd,
 } from '../utils/clinicLogic.ts';
 import type { ReceptionPage } from '../utils/clinicRoutes.ts';
+import { getInvoicePayments } from '../utils/billing.ts';
 import { AppointmentsTab } from './AppointmentsTab.tsx';
 import { PatientDirectoryTab } from './PatientDirectoryTab.tsx';
 import { UpiQrCard } from './UpiQrCard.tsx';
@@ -320,7 +322,16 @@ export function ReceptionWorkspace({
 
   const pendingInvoices = invoices.filter((inv) => inv.status !== 'paid');
   const paidInvoices = invoices.filter((inv) => inv.status === 'paid');
-  const todayCollected = paidInvoices.reduce((acc, inv) => acc + inv.paidAmount, 0);
+  const today = getTodayYmd();
+  // Today's collection = payments received today (by payment date), including partial payments.
+  const todayCollected = invoices.reduce(
+    (acc, inv) =>
+      acc +
+      getInvoicePayments(inv)
+        .filter((payment) => payment.paidOn === today)
+        .reduce((sum, payment) => sum + payment.amount, 0),
+    0,
+  );
 
   const openSettleModal = (inv: InvoiceRecord) => {
     setActiveInvoice(inv);

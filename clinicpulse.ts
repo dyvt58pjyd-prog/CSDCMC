@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { Pool } from "pg";
 
 // Module-scope pool: Neon Functions reuse isolates across requests.
@@ -11,6 +12,12 @@ pool.on("error", (err) => {
   console.error("clinicpulse pool error:", err);
 });
 
+function safeEqual(a: string, b: string): boolean {
+  const ha = crypto.createHash("sha256").update(a, "utf8").digest();
+  const hb = crypto.createHash("sha256").update(b, "utf8").digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
 function todayYmd(): string {
   const now = new Date();
   const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
@@ -19,11 +26,12 @@ function todayYmd(): string {
 
 export default async function clinicpulse(request: Request): Promise<Response> {
   const expectedSecret = process.env.CLINIC_PULSE_SECRET?.trim() ?? "";
-  if (expectedSecret) {
-    const provided = request.headers.get("x-clinic-secret")?.trim() ?? "";
-    if (provided !== expectedSecret) {
-      return Response.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  if (!expectedSecret) {
+    return Response.json({ error: "Function secret is not configured" }, { status: 503 });
+  }
+  const provided = request.headers.get("x-clinic-secret")?.trim() ?? "";
+  if (!provided || !safeEqual(provided, expectedSecret)) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
@@ -54,9 +62,6 @@ export default async function clinicpulse(request: Request): Promise<Response> {
     });
   } catch (error) {
     console.error("clinicpulse error:", error);
-    return Response.json(
-      { error: error instanceof Error ? error.message : "clinicpulse failed" },
-      { status: 500 },
-    );
+    return Response.json({ error: "clinicpulse failed" }, { status: 500 });
   }
 }
